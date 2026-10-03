@@ -4,7 +4,8 @@
 YT DOWNLOAD — GUI (antarmuka grafis untuk yt_download.py)
 
 Fitur:
-  - Tempel URL video/playlist -> Cek Info -> pilih format (MP4/MP3 + resolusi)
+  - Tempel URL video/playlist -> Cek Info -> MP4 + resolusi, atau audio:
+    codec (MP3/M4A/Opus/Vorbis/FLAC/ALAC/WAV) + bitrate kbps / VBR q0-q9
   - Progres realtime: bar total (playlist), bar per-file, kecepatan & ETA
   - URL watch+list: pilih cakupan "Video ini saja" / "Seluruh playlist"
   - Batalkan unduhan di tengah jalan (tidak dicatat sebagai gagal)
@@ -16,11 +17,23 @@ Fitur:
     Buka folder unduhan, Uninstall — semuanya tanpa konsol
   - Semua log aktivitas tampil di tab Log (log harian tetap ditulis yt_download)
 
+Perilaku progres:
+  - Baris "Total" menampilkan posisi batch + persen, dan ikut bergerak
+    mengikuti video yang SEDANG berjalan (bukan hanya saat video selesai).
+  - Baris "File" menampilkan persen video berjalan. Untuk video DASH
+    (video+audio terpisah) kedua stream digabung jadi satu persen oleh
+    core.ProgressAggregator, jadi bar tidak menyentuh 100% lalu turun lagi.
+  - Fase ffmpeg (merge/ekstrak MP3) tanpa persen ditandai status + baris File
+    berputar, supaya tidak terlihat macet di ujung unduhan.
+  - Setelah selesai, bar berhenti di 100% dan baru direset saat unduhan
+    berikutnya dimulai.
+
 Arsitektur:
   - Logika unduh/prasyarat 100% dari yt_download.py (dipakai ulang, tanpa duplikasi)
   - Pekerjaan berat jalan di threading.Thread; UI di-update lewat queue.Queue
     yang dipolling dengan after() — aman dari aturan single-thread Tkinter
   - Progres yt-dlp masuk lewat callback (core.download_video(progress_cb=...))
+    yang mengirim event: download / postprocess / done (lihat _progress_cb)
 
 Launcher Windows: klik ganda YT-DOWNLOAD-GUI.bat (auto-install customtkinter).
 """
@@ -94,6 +107,20 @@ REFRESH_MS = 80  # interval polling queue event -> UI
 QUEUE_DELAY_MIN_S = 5.0
 QUEUE_DELAY_CHOICES = ["5", "8", "10", "15", "20", "30", "60"]  # nilai dasar (dtk)
 
+# Opsi audio GUI — codec sesuai tabel ACODECS FFmpegExtractAudio yt-dlp;
+# kualitas: angka >=10 = bitrate kbps (CBR), 0-9 = VBR -q:a (0 terbaik).
+AUDIO_CODEC_LABELS = ["MP3", "M4A (AAC)", "Opus", "Vorbis (OGG)",
+                      "FLAC (lossless)", "ALAC (lossless)", "WAV (lossless)"]
+AUDIO_CODEC_MAP = {
+    "MP3": "mp3", "M4A (AAC)": "m4a", "Opus": "opus", "Vorbis (OGG)": "vorbis",
+    "FLAC (lossless)": "flac", "ALAC (lossless)": "alac", "WAV (lossless)": "wav",
+}
+AUDIO_QUALITY_LABELS = [
+    "320 kbps (terbaik)", "256 kbps", "192 kbps (bawaan)", "128 kbps",
+    "96 kbps", "64 kbps (hemat)",
+    "VBR q0 (terbaik)", "VBR q2 (rekomendasi)", "VBR q5 (sedang)",
+]
+
 
 class UserCancel(Exception):
     """Dilempar di dalam progress hook utk membatalkan unduhan berjalan."""
@@ -133,6 +160,14 @@ class App(ctk.CTk):
         self._info_cache: dict | None = None  # hasil Cek Info utk URL sama
         self._failed_rows: list[dict] = []
         self._queue_items: list[dict] = []  # antrean URL tambahan manual
+
+        # Pelacak progres (dipakai worker thread lewat _progress_cb)
+        self._stream_done_bytes = 0  # byte stream yt-dlp yang sudah selesai
+        # Pelacak progres (dipakai main thread saat menangani event queue)
+        self._total_frac = 0.0      # progres batch keseluruhan (0-1)
+        self._seq_index = 0         # nomor video ke- dalam satu batch (0 = video tunggal)
+        self._seq_total = 0         # jumlah video dalam batch (0 = video tunggal)
+        self._seq_prefix = "Video"  # label baris Total: "Video" / "Item"
 
         self.title("YT DOWNLOAD — Unduh Video & Playlist YouTube")
         self.geometry("960x730")
@@ -291,15 +326,36 @@ class App(ctk.CTk):
         )
         self.btn_cancel.grid(row=0, column=5)
 
+        # Baris opsi audio — tampil hanya saat format Audio dipilih
+        self.audio_row = ctk.CTkFrame(card, fg_color="transparent")
+        ctk.CTkLabel(
+            self.audio_row, text="Format audio:", font=("Segoe UI", 12)
+        ).grid(row=0, column=0, padx=(0, 6))
+        self.afmt_menu = ctk.CTkOptionMenu(
+            self.audio_row, values=AUDIO_CODEC_LABELS, height=32, width=150,
+            font=("Segoe UI", 12), command=self._on_audio_change,
+        )
+        self.afmt_menu.set("MP3")
+        self.afmt_menu.grid(row=0, column=1, padx=(0, 14))
+        ctk.CTkLabel(
+            self.audio_row, text="Kualitas:", font=("Segoe UI", 12)
+        ).grid(row=0, column=2, padx=(0, 6))
+        self.aq_menu = ctk.CTkOptionMenu(
+            self.audio_row, values=AUDIO_QUALITY_LABELS, height=32, width=190,
+            font=("Segoe UI", 12),
+        )
+        self.aq_menu.set("192 kbps (bawaan)")
+        self.aq_menu.grid(row=0, column=3)
+
         # Status + progress
         self.status_label = ctk.CTkLabel(
             card, text="Siap.", anchor="w", justify="left", wraplength=860,
             font=("Segoe UI", 12),
         )
-        self.status_label.grid(row=4, column=0, sticky="ew", padx=inner, pady=(10, 2))
+        self.status_label.grid(row=5, column=0, sticky="ew", padx=inner, pady=(10, 2))
 
         bars = ctk.CTkFrame(card, fg_color="transparent")
-        bars.grid(row=5, column=0, sticky="ew", padx=inner, pady=(2, inner))
+        bars.grid(row=6, column=0, sticky="ew", padx=inner, pady=(2, inner))
         bars.grid_columnconfigure(0, weight=1)
         bars.grid_columnconfigure(2, weight=1)
 
@@ -462,7 +518,63 @@ class App(ctk.CTk):
             for bar in (self.bar_total, self.bar_file):
                 bar.stop()
                 bar.configure(mode="determinate")
-                bar.set(0)
+                # Nilai TIDAK direset di sini: bar yang sudah penuh harus tetap
+                # terlihat penuh setelah unduhan selesai. Reset dilakukan saat
+                # unduhan berikutnya dimulai (lihat _reset_progress).
+
+    def _ensure_determinate(self) -> None:
+        """Kembalikan kedua bar ke mode determinate begitu progres nyata masuk.
+
+        Selama persiapan, bar dipasang mode indeterminate (berputar). Bar
+        indeterminate MENGABAIKAN nilai set(), jadi tanpa ini bar akan terus
+        berputar dan persen unduhan tidak pernah terlihat bergerak.
+        """
+        for bar in (self.bar_total, self.bar_file):
+            if bar.cget("mode") != "determinate":
+                bar.stop()
+                bar.configure(mode="determinate")
+
+    def _indeterminate_file(self, on: bool) -> None:
+        """Putar HANYA baris File (fase ffmpeg).
+
+        Fase merge/ekstrak tidak punya persen, jadi baris File diputar sebagai
+        penanda "sedang bekerja". Baris Total dibiarkan deterministik karena
+        posisinya dalam batch (mis. "Video 3/10") tetap bermakna.
+        """
+        if on:
+            self.bar_file.configure(mode="indeterminate")
+            self.bar_file.start()
+        else:
+            self.bar_file.stop()
+            self.bar_file.configure(mode="determinate")
+
+    def _reset_progress(self) -> None:
+        """Kosongkan progres untuk unduhan/batch yang baru dimulai."""
+        self._total_frac = 0.0
+        self._seq_index = 0
+        self._seq_total = 0
+        self._seq_prefix = "Video"
+        self.bar_total.set(0)
+        self.bar_file.set(0)
+        self.lbl_total.configure(text="—")
+        self.lbl_file.configure(text="—")
+
+    def _refresh_total_bar(self) -> None:
+        """Perbarui baris Total dari progres batch yang sedang berjalan.
+
+        Nilai fraksi batch dibawa tiap event progres (lihat _progress_cb),
+        jadi video yang SEDANG berjalan ikut terhitung — bukan hanya melompat
+        saat sebuah video selesai.
+        """
+        frac = min(max(self._total_frac, 0.0), 1.0)
+        self.bar_total.set(frac)
+        if self._seq_total > 0 and self._seq_index > 0:
+            self.lbl_total.configure(
+                text=f"{self._seq_prefix} {self._seq_index}/{self._seq_total}"
+                     f" · {frac*100:.1f}%"
+            )
+        else:
+            self.lbl_total.configure(text=f"{frac*100:.1f}%")
 
     def _set_busy(self, on: bool, task: str = "") -> None:
         self.busy = on
@@ -477,10 +589,14 @@ class App(ctk.CTk):
         self.btn_cancel.configure(state="normal" if on else "disabled")
         if on:
             self.set_status(f"⏳ {task}")
+            # Mulai dari nol untuk tugas baru; bar tetap di 100% setelah selesai
+            # (lihat _indeterminate) supaya hasil akhirnya terlihat jelas.
+            self._reset_progress()
             self._indeterminate(True)
         else:
             self.btn_cancel.configure(state="disabled")
             self._indeterminate(False)
+            self._refresh_total_bar()
         self._update_fail_buttons_state()
         self._update_queue_buttons_state()
 
@@ -550,30 +666,60 @@ class App(ctk.CTk):
             self.scope_seg.grid_forget()
         elif kind == "video_start":
             i, total, title = ev[1], ev[2], ev[3]
-            self.lbl_total.configure(text=f"Video {i}/{total}")
+            self._seq_index, self._seq_total = i, total
+            self._seq_prefix = "Video"
+            self._refresh_total_bar()
             self.set_status(f"⏳ [{i}/{total}] {title}")
         elif kind == "item_start":
             i, total, title = ev[1], ev[2], ev[3]
-            self.lbl_total.configure(text=f"Item {i}/{total}")
+            self._seq_index, self._seq_total = i, total
+            self._seq_prefix = "Item"
+            self._refresh_total_bar()
             self.set_status(f"⏳ [{i}/{total}] {title}")
         elif kind == "video_done":
             i, total, title, ok = ev[1], ev[2], ev[3], ev[4]
             mark = "✅" if ok else "❌"
             self.log(f"{mark} [{i}/{total}] {title}")
         elif kind == "overall":
-            self.bar_total.set(ev[1])
+            self._total_frac = ev[1]
+            self._refresh_total_bar()
         elif kind == "file_progress":
-            _, pct, done, total, speed, eta = ev
+            _, pct, done, total, speed, eta, batch = ev
+            self._ensure_determinate()  # bar berputar -> ikut persen
             self.bar_file.set(pct)
-            bits = [f"{pct*100:.1f}%", f"{done}/{total}"]
+            bits = [f"{pct*100:.1f}%"]
+            if done and total:
+                bits.append(f"{done}/{total}")
             if speed:
                 bits.append(speed)
             if eta is not None:
                 bits.append(f"ETA {core.format_duration(eta)}")
             self.lbl_file.configure(text=" · ".join(bits))
-            if pct:
-                self.bar_total.set(max(self.bar_total.get(), 0))  # jaga mode determinate
+            if batch is not None:
+                self._total_frac = batch
+                self._refresh_total_bar()
+        elif kind == "file_done":
+            # Unduhan video ini tuntas (termasuk merge/ekstrak ffmpeg).
+            self._ensure_determinate()
+            self.bar_file.set(1.0)
+            self.lbl_file.configure(text="100.0% · selesai")
+            if ev[1] is not None:
+                self._total_frac = ev[1]
+                self._refresh_total_bar()
+        elif kind == "postprocess":
+            _, status, label = ev
+            if status == "started":
+                # ffmpeg tidak melaporkan persen: tampilkan fase + putar baris
+                # File supaya tidak terlihat macet di ujung unduhan. Baris Total
+                # dibiarkan deterministik (posisi batch tetap bermakna).
+                self.set_status(f"⚙ {label}...")
+                self.lbl_file.configure(text=f"⚙ {label}...")
+                self._indeterminate_file(True)
+            else:
+                self._indeterminate_file(False)
+                self.set_status("⏳ Menyelesaikan...")
         elif kind == "file_reset":
+            self._indeterminate_file(False)
             self.bar_file.set(0)
             self.lbl_file.configure(text="—")
         elif kind == "summary":
@@ -622,23 +768,47 @@ class App(ctk.CTk):
         threading.Thread(target=wrap, daemon=True).start()
         return True
 
-    def _progress_cb(self):
-        """Callback progres yt-dlp utk GUI + titik pembatalan."""
+    def _progress_cb(self, fmt: str = "", batch_fn=None):
+        """Callback progres yt-dlp utk GUI + titik pembatalan.
+
+        fmt: selector format yt-dlp — dipakai menebak awal jumlah stream
+        (selector gabungan "+" = video+audio terpisah).
+        batch_fn: fungsi (pct_video 0-1) -> fraksi batch 0-1, dipakai
+        menerjemahkan progres video ini ke posisinya dalam keseluruhan
+        batch/queue. None = baris Total tidak diikutkan dari sini (mis. saat
+        pemanggil punya perhitungan sendiri). Dengan cara ini video yang
+        SEDANG berjalan ikut terhitung, bukan hanya melompat saat selesai.
+
+        Satu pemanggilan = satu video, jadi agregator stream dibuat di sini
+        dan dipakai untuk seluruh stream video tersebut (DASH video+audio).
+        """
+        agg = core.ProgressAggregator(expected=core.expected_streams(fmt))
 
         def cb(d: dict) -> None:
             if self.cancel_event.is_set():
                 raise UserCancel()
-            if d.get("status") == "downloading":
-                total = d.get("total_bytes") or d.get("total_bytes_estimate") or 0
-                done = d.get("downloaded_bytes") or 0
-                pct = (done / total) if total else 0.0
-                self.q.put((
-                    "file_progress", pct,
-                    core.format_size(done), core.format_size(total),
-                    core.format_speed(d.get("speed")), d.get("eta"),
-                ))
-            elif d.get("status") == "finished":
-                self.q.put(("file_progress", 1.0, "", "", "", None))
+            kind = d.get("kind")
+
+            if kind == "postprocess":
+                self.q.put(("postprocess", d.get("status"), d.get("label")))
+                return
+            if kind == "done":
+                self.q.put(("file_done", batch_fn(1.0) if batch_fn else None))
+                return
+
+            status = d.get("status")
+            if status not in ("downloading", "finished"):
+                return
+            # Agregator memetakan stream (video+audio) ke satu persen supaya
+            # bar tidak menyentuh 100% lalu jatuh saat stream kedua mulai.
+            pct, done, tot = agg.update(d)
+            self.q.put((
+                "file_progress", pct,
+                core.format_size(done) if done else "",
+                core.format_size(tot) if tot else "",
+                core.format_speed(d.get("speed")), d.get("eta"),
+                batch_fn(pct) if batch_fn else None,
+            ))
 
         return cb
 
@@ -668,8 +838,27 @@ class App(ctk.CTk):
         return core.detect_url_kind(url)
 
     def _on_fmt_change(self, value: str) -> None:
-        """Resolusi hanya relevan untuk mode Video; matikan saat MP3."""
-        self.res_menu.configure(state="disabled" if "MP3" in value else "normal")
+        """Video -> resolusi; Audio -> tampil opsi format & kualitas audio."""
+        is_audio = "MP3" in value
+        self.res_menu.configure(state="disabled" if is_audio else "normal")
+        if is_audio:
+            self.audio_row.grid(row=4, column=0, sticky="ew", padx=18, pady=(10, 0))
+        else:
+            self.audio_row.grid_forget()
+
+    def _on_audio_change(self, value: str) -> None:
+        """FLAC/ALAC/WAV lossless: pilihan bitrate/VBR tidak berlaku."""
+        self.aq_menu.configure(state="disabled" if "lossless" in value else "normal")
+
+    def _picked_audio(self) -> tuple[str, str]:
+        """(codec, quality) utk postprocessor FFmpegExtractAudio yt-dlp."""
+        codec = AUDIO_CODEC_MAP.get(self.afmt_menu.get(), "mp3")
+        label = self.aq_menu.get()
+        m = re.search(r"VBR q(\d+)", label)
+        if m:
+            return codec, m.group(1)  # 0-9 -> VBR (-q:a), 0 = terbaik
+        m = re.search(r"(\d+)\s*kbps", label)
+        return codec, (m.group(1) if m else "192")  # >=10 -> bitrate kbps (CBR)
 
     def _picked_format(self) -> str:
         if "MP3" in self.fmt_seg.get():
@@ -715,6 +904,10 @@ class App(ctk.CTk):
         else:
             self.q.put(("hide_scope",))
         fmt = self._picked_format()
+        if fmt == core.AUDIO_FMT:
+            acodec, aquality = self._picked_audio()
+        else:
+            acodec = aquality = None
 
         if not (core.ffmpeg_path() and core.ffprobe_path()):
             self.q.put((
@@ -725,9 +918,13 @@ class App(ctk.CTk):
             ))
 
         if scope == "playlist":
-            self._start_worker("Mengambil daftar playlist...", lambda: self._worker_playlist(url, fmt))
+            self._start_worker(
+                "Mengambil daftar playlist...",
+                lambda: self._worker_playlist(url, fmt, acodec, aquality))
         else:
-            self._start_worker("Menyiapkan unduhan...", lambda: self._worker_single(url, fmt))
+            self._start_worker(
+                "Menyiapkan unduhan...",
+                lambda: self._worker_single(url, fmt, acodec, aquality))
 
     def on_cancel(self) -> None:
         self.cancel_event.set()
@@ -755,10 +952,7 @@ class App(ctk.CTk):
         self.log_box.delete("1.0", "end")
         self.log_box.configure(state="disabled")
         self.set_status("Siap.")
-        self.bar_total.set(0)
-        self.bar_file.set(0)
-        self.lbl_total.configure(text="—")
-        self.lbl_file.configure(text="—")
+        self._reset_progress()
         self.log("🧹 Tampilan dibersihkan — file log/riwayat/unduhan di disk tidak disentuh.")
 
     # ------------------------------------------------------------------
@@ -887,7 +1081,10 @@ class App(ctk.CTk):
                         "Gagal membaca info dari URL tersebut.\n"
                         "Periksa URL / koneksi internet, lalu coba lagi.", True))
 
-    def _worker_single(self, url: str, fmt: str) -> None:
+    def _worker_single(self, url: str, fmt: str, acodec: str | None = None,
+                       aquality: str | None = None) -> None:
+        acodec = acodec or "mp3"
+        aquality = aquality or "192"
         # Pakai cache Cek Info bila URL sama (hemat 1x fetch metadata)
         info = None
         if self._info_cache and self._info_cache.get("url") == url \
@@ -909,14 +1106,16 @@ class App(ctk.CTk):
         video_url = (
             f"https://www.youtube.com/watch?v={info['id']}" if info.get("id") else url
         )
-        label = "audio MP3" if fmt == core.AUDIO_FMT else "video"
+        label = f"audio {acodec}" if fmt == core.AUDIO_FMT else "video"
         self.q.put(("status", f"⏳ Mengunduh {label}: {title}"))
         core.DOWNLOADS_DIR.mkdir(parents=True, exist_ok=True)
 
         start = time.time()
-        ok = core.download_video(video_url, core.DOWNLOADS_DIR, None, fmt, self._progress_cb())
+        ok = core.download_video(
+            video_url, core.DOWNLOADS_DIR, None, fmt,
+            self._progress_cb(fmt, batch_fn=lambda p: p),
+            audio_codec=acodec, audio_quality=aquality)
         elapsed = time.time() - start
-
         core.log_line(f"SINGLE | {'OK' if ok else 'GAGAL'} | {title} | {url}")
         failed_store = core.load_failed()
         if self.cancel_event.is_set():
@@ -931,7 +1130,10 @@ class App(ctk.CTk):
                         f"✅ Selesai dalam {core.format_duration(elapsed)}\n"
                         f"📁 Hasil tersimpan di: {core.DOWNLOADS_DIR}", False))
         else:
-            core.add_failed_entry(failed_store, "", 0, title, url, fmt, kind="single")
+            core.add_failed_entry(
+                failed_store, "", 0, title, url, fmt, kind="single",
+                **({"acodec": acodec, "aquality": aquality}
+                   if fmt == core.AUDIO_FMT else {}))
             core.save_failed(failed_store)
             self.q.put(("log", "❌ Video gagal diunduh — dicatat ke Riwayat Gagal."))
             self.q.put(("summary",
@@ -939,7 +1141,10 @@ class App(ctk.CTk):
                         "Coba lagi lewat tab '⚠ Riwayat Gagal' → Unduh ulang.", True))
         self.q.put(("failed_refresh",))
 
-    def _worker_playlist(self, url: str, fmt: str) -> None:
+    def _worker_playlist(self, url: str, fmt: str, acodec: str | None = None,
+                         aquality: str | None = None) -> None:
+        acodec = acodec or "mp3"
+        aquality = aquality or "192"
         try:
             playlist_title, entries = core.fetch_playlist_info(url)
         except Exception as exc:  # noqa: BLE001
@@ -973,7 +1178,11 @@ class App(ctk.CTk):
             self.q.put(("video_start", i, total, title))
             self.q.put(("file_reset",))
             video_url = f"https://www.youtube.com/watch?v={video_id}"
-            ok = core.download_video(video_url, out_dir, i, fmt, self._progress_cb())
+            ok = core.download_video(
+                video_url, out_dir, i, fmt,
+                self._progress_cb(
+                    fmt, batch_fn=lambda p, i=i: (i - 1 + p) / total),
+                audio_codec=acodec, audio_quality=aquality)
             self.q.put(("video_done", i, total, title, ok))
             if ok:
                 ok_count += 1
@@ -982,7 +1191,10 @@ class App(ctk.CTk):
                 break
             else:
                 fail_count += 1
-                core.add_failed_entry(failed_store, playlist_title, i, title, video_url, fmt)
+                core.add_failed_entry(
+                    failed_store, playlist_title, i, title, video_url, fmt,
+                    **({"acodec": acodec, "aquality": aquality}
+                       if fmt == core.AUDIO_FMT else {}))
             core.log_line(
                 f"{playlist_title} | {i}/{total} | {'OK' if ok else 'GAGAL'} | {title} | {video_url}"
             )
@@ -1021,6 +1233,8 @@ class App(ctk.CTk):
             title = entry.get("title") or "?"
             url = entry.get("url") or ""
             fmt = entry.get("fmt") or core.VIDEO_RESOLUTIONS[core.DEFAULT_RESOLUTION][1]
+            acodec = entry.get("acodec")
+            aquality = entry.get("aquality")
             kind = entry.get("kind") or "playlist"
             playlist_label = entry.get("playlist") or ""
             if kind == "single" or not playlist_label:
@@ -1038,7 +1252,11 @@ class App(ctk.CTk):
                 if self.cancel_event.is_set():
                     break
                 self.q.put(("status", f"⏳ [{n}/{len(entries)}] {title} — percobaan {attempt}/{core.MAX_RETRIES}"))
-                if core.download_video(url, out_dir, dl_index, fmt, self._progress_cb()):
+                if core.download_video(
+                    url, out_dir, dl_index, fmt,
+                    self._progress_cb(
+                        fmt, batch_fn=lambda p, n=n: (n - 1 + p) / len(entries)),
+                    audio_codec=acodec or "mp3", audio_quality=aquality or "192"):
                     ok = True
                     break
             self.q.put(("video_done", n, len(entries), title, ok))
@@ -1202,10 +1420,20 @@ class App(ctk.CTk):
             return
         scope = self._resolve_scope(url)
         fmt = self._picked_format()
-        label = self._fmt_label(fmt)
+        if fmt == core.AUDIO_FMT:
+            acodec, aquality = self._picked_audio()
+            qtxt = "" if "lossless" in self.afmt_menu.get() \
+                else f" · {self.aq_menu.get()}"
+            label = f"🎵 Audio ({self.afmt_menu.get()}{qtxt})"
+        else:
+            acodec = aquality = None
+            label = self._fmt_label(fmt)
         if scope == "playlist":
             label += " · 📂 seluruh playlist"
-        self._queue_items.append({"url": url, "fmt": fmt, "scope": scope, "label": label})
+        self._queue_items.append({
+            "url": url, "fmt": fmt, "scope": scope,
+            "acodec": acodec, "aquality": aquality, "label": label,
+        })
         self.url_entry.delete(0, "end")
         self.refresh_queue_list()
         self.log(f"➕ Masuk queue ({len(self._queue_items)} item): {url}")
@@ -1332,6 +1560,8 @@ class App(ctk.CTk):
             if self.cancel_event.is_set():
                 break
             url, fmt, scope = item["url"], item["fmt"], item["scope"]
+            acodec = item.get("acodec") or "mp3"
+            aquality = item.get("aquality") or "192"
             self.q.put(("item_start", n, total, url))
             self.q.put(("file_reset",))
 
@@ -1340,7 +1570,9 @@ class App(ctk.CTk):
                     playlist_title, entries = core.fetch_playlist_info(url)
                 except Exception as exc:  # noqa: BLE001
                     self.q.put(("log", f"✖ [Queue {n}/{total}] Gagal mengambil playlist: {exc}"))
-                    core.add_failed_entry(failed_store, "", 0, url, url, fmt, kind="single")
+                    core.add_failed_entry(
+                        failed_store, "", 0, url, url, fmt, kind="single",
+                        acodec=acodec, aquality=aquality)
                     core.log_line(f"QUEUE | GAGAL | (playlist) | {url}")
                     vid_fail += 1
                     fail_items += 1
@@ -1365,7 +1597,14 @@ class App(ctk.CTk):
                     download_no += 1
                     if download_no > 1 and not self._anti_bot_wait(base_delay):
                         break
-                    ok = core.download_video(video_url, out_dir, i, fmt, self._progress_cb())
+                    ok = core.download_video(
+                        video_url, out_dir, i, fmt,
+                        self._progress_cb(
+                            fmt,
+                            batch_fn=lambda p, n=n, i=i: (
+                                n - 1 + (i - 1 + p) / max(len(entries), 1)
+                            ) / total),
+                        audio_codec=acodec, audio_quality=aquality)
                     self.q.put((
                         "log",
                         f"{'✅' if ok else '❌'} [Queue {n}/{total}] "
@@ -1379,7 +1618,10 @@ class App(ctk.CTk):
                         vid_fail += 1
                         if self.cancel_event.is_set():
                             break
-                        core.add_failed_entry(failed_store, playlist_title, i, title, video_url, fmt)
+                        core.add_failed_entry(
+                            failed_store, playlist_title, i, title, video_url, fmt,
+                            **({"acodec": acodec, "aquality": aquality}
+                               if fmt == core.AUDIO_FMT else {}))
                     core.log_line(
                         f"QUEUE | {playlist_title} | {i}/{len(entries)} | "
                         f"{'OK' if ok else 'GAGAL'} | {title} | {video_url}"
@@ -1398,7 +1640,9 @@ class App(ctk.CTk):
                     except Exception as exc:  # noqa: BLE001
                         self.q.put(("log", f"✖ [Queue {n}/{total}] Gagal membaca info video: {exc}"))
                 if info is None:
-                    core.add_failed_entry(failed_store, "", 0, url, url, fmt, kind="single")
+                    core.add_failed_entry(
+                        failed_store, "", 0, url, url, fmt, kind="single",
+                        acodec=acodec, aquality=aquality)
                     core.log_line(f"QUEUE | SINGLE | GAGAL | (info gagal) | {url}")
                     vid_fail += 1
                     fail_items += 1
@@ -1408,14 +1652,18 @@ class App(ctk.CTk):
                 video_url = (
                     f"https://www.youtube.com/watch?v={info['id']}" if info.get("id") else url
                 )
-                label = "audio MP3" if fmt == core.AUDIO_FMT else "video"
+                label = f"audio {acodec}" if fmt == core.AUDIO_FMT else "video"
                 self.q.put(("status", f"⏳ [Queue {n}/{total}] Mengunduh {label}: {title}"))
                 core.DOWNLOADS_DIR.mkdir(parents=True, exist_ok=True)
                 download_no += 1
                 if download_no > 1 and not self._anti_bot_wait(base_delay):
                     ok = False
                 else:
-                    ok = core.download_video(video_url, core.DOWNLOADS_DIR, None, fmt, self._progress_cb())
+                    ok = core.download_video(
+                        video_url, core.DOWNLOADS_DIR, None, fmt,
+                        self._progress_cb(
+                            fmt, batch_fn=lambda p, n=n: (n - 1 + p) / total),
+                        audio_codec=acodec, audio_quality=aquality)
                 core.log_line(f"QUEUE | SINGLE | {'OK' if ok else 'GAGAL'} | {title} | {url}")
                 if ok:
                     vid_ok += 1
@@ -1424,7 +1672,10 @@ class App(ctk.CTk):
                 else:
                     vid_fail += 1
                     if not self.cancel_event.is_set():
-                        core.add_failed_entry(failed_store, "", 0, title, url, fmt, kind="single")
+                        core.add_failed_entry(
+                            failed_store, "", 0, title, url, fmt, kind="single",
+                            **({"acodec": acodec, "aquality": aquality}
+                               if fmt == core.AUDIO_FMT else {}))
                 item_ok = ok
 
             if item_ok:

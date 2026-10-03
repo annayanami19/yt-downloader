@@ -167,24 +167,27 @@ def add_failed_entry(
     url: str,
     fmt: str,
     kind: str = "playlist",
+    **extra,
 ) -> None:
     """Tambahkan video gagal ke daftar (hindari duplikat berdasarkan URL).
 
     kind: 'playlist' (hasil unduhan serial, ada prefix NN) atau
           'single'   (unduhan video tunggal, tanpa prefix, di root downloads/).
+    extra: field tambahan opsional (mis. acodec/aquality dari GUI) ikut
+           tersimpan agar unduh ulang memakai setelan yang sama.
     """
     if any(e.get("url") == url for e in failed_list):
         return
-    failed_list.append(
-        {
-            "playlist": playlist,
-            "index": index,
-            "title": title,
-            "url": url,
-            "fmt": fmt,
-            "kind": kind,
-        }
-    )
+    entry = {
+        "playlist": playlist,
+        "index": index,
+        "title": title,
+        "url": url,
+        "fmt": fmt,
+        "kind": kind,
+    }
+    entry.update(extra)
+    failed_list.append(entry)
 
 
 def remove_failed_entry(failed_list: list[dict], url: str) -> None:
@@ -607,12 +610,139 @@ def input_youtube_url() -> str | None:
 # Unduhan
 # ---------------------------------------------------------------------------
 
+# Label fase pascaproses ffmpeg — dipakai GUI/CLI supaya bar tidak terlihat
+# macet saat merge video+audio atau ekstrak MP3 (ffmpeg tidak melaporkan %).
+PP_LABELS = {
+    "Merger": "Menggabungkan video + audio (ffmpeg)",
+    "ExtractAudio": "Mengekstrak audio (ffmpeg)",
+    "VideoConvertor": "Mengonversi video (ffmpeg)",
+    "VideoRemuxer": "Mengubah kontainer video (ffmpeg)",
+    "EmbedSubtitle": "Menyisipkan subtitle (ffmpeg)",
+    "Metadata": "Menulis metadata (ffmpeg)",
+    "FixupStretched": "Memperbaiki durasi (ffmpeg)",
+    "FixupM4a": "Memperbaiki audio M4A (ffmpeg)",
+    "FixupM3u8": "Memperbaiki stream HLS (ffmpeg)",
+    "FixupTimestamp": "Memperbaiki timestamp (ffmpeg)",
+}
+
+
+def expected_streams(fmt: str) -> int:
+    """Perkiraan AWAL jumlah stream yt-dlp utk sebuah selector format.
+
+    Selector gabungan ("bestvideo+bestaudio/...") biasanya berarti video dan
+    audio diunduh sebagai DUA stream terpisah, tapi bisa jatuh ke satu format
+    progresif lewat bagian fallback (".../best"). Karena itu angka ini hanya
+    tebakan awal — jumlah sebenarnya dikoreksi dari codec stream pertama
+    (lihat ProgressAggregator.detect_stream_kind).
+    """
+    return 2 if "+" in fmt else 1
+
+
+def detect_stream_kind(d: dict) -> str:
+    """Jenis stream dari codec-nya: 'video' | 'audio' | 'muxed' | 'unknown'.
+
+    Ini penanda andal untuk tahu apakah unduhan terdiri dari beberapa stream:
+    stream video-saja (acodec 'none') berarti audio akan menyusul sebagai
+    stream kedua; stream muxed (punya video+audio sekaligus) berarti unduhan
+    hanya satu stream. Nama file TIDAK bisa dipakai untuk ini — format
+    progresif dan stream DASH sama-sama bernama "<judul>.f<id>.<ext>".
+    """
+    info = d.get("info_dict") or {}
+    vcodec = str(info.get("vcodec") or "none")
+    acodec = str(info.get("acodec") or "none")
+    has_v = vcodec not in ("none", "")
+    has_a = acodec not in ("none", "")
+    if has_v and has_a:
+        return "muxed"
+    if has_v:
+        return "video"
+    if has_a:
+        return "audio"
+    return "unknown"
+
+
+class ProgressAggregator:
+    """Petakan progres tiap stream yt-dlp ke satu persentase gabungan.
+
+    Untuk video DASH (1080p), yt-dlp mengunduh video dan audio sebagai DUA
+    stream terpisah dan masing-masing dilaporkan 0-100% sendiri. Bila angka
+    mentahnya ditampilkan, bar menyentuh 100% lalu jatuh ke 0% saat stream
+    kedua mulai — terlihat seperti mengulang dari awal.
+
+    Solusinya memetakan progres berdasarkan urutan stream:
+      - 2 stream (video lalu audio): pertama -> 0-50%, kedua -> 50-100%
+      - 1 stream (progresif / audio): langsung 0-100%
+
+    Jumlah stream ditebak dari selector format, lalu DIKOREKSI begitu stream
+    pertama melapor: stream muxed/audio berarti tunggal (koreksi 2 -> 1),
+    stream video-saja berarti ganda. Koreksi hanya menurunkan jumlah stream,
+    sehingga persentase hanya bisa naik — bar tidak pernah mundur.
+
+    100% tidak pernah dikirim dari sini; penanda tuntas {"kind": "done"}
+    dikirim setelah yt-dlp selesai (termasuk merge/ekstrak ffmpeg).
+    """
+
+    def __init__(self, expected: int = 1) -> None:
+        self._expected = max(int(expected), 1)
+        self._order: dict[str, int] = {}      # kunci stream -> urutan kemunculan
+        self._streams: dict[str, dict] = {}   # kunci stream -> byte
+
+    def stream_count(self) -> int:
+        return len(self._streams)
+
+    @staticmethod
+    def _kunci(d: dict) -> str:
+        """Identitas stream: nama file -> format id -> 'stream'."""
+        info = d.get("info_dict") or {}
+        return str(
+            d.get("filename") or d.get("tmpfilename")
+            or info.get("format_id") or info.get("format") or "stream"
+        )
+
+    def update(self, d: dict) -> tuple[float, int, int]:
+        """Kembalikan (pct gabungan 0-0.99, byte selesai, total byte).
+
+        Byte yang dikembalikan adalah GABUNGAN seluruh stream yang sudah
+        terlihat, supaya angka ukuran konsisten dengan persen gabungannya.
+        """
+        key = self._kunci(d)
+        idx = self._order.setdefault(key, len(self._order))
+
+        if idx == 0 and self._expected > 1:
+            # Stream pertama menentukan jumlah stream sebenarnya: format
+            # muxed/audio = tunggal, video-saja = akan ada audio menyusul.
+            kind = detect_stream_kind(d)
+            if kind in ("muxed", "audio"):
+                self._expected = 1
+
+        st = self._streams.setdefault(key, {"done": 0, "total": 0})
+        done = int(d.get("downloaded_bytes") or 0)
+        total = int(d.get("total_bytes") or d.get("total_bytes_estimate") or 0)
+        st["done"] = max(st["done"], done)
+        st["total"] = max(st["total"], total)
+        if d.get("status") == "finished":
+            # Stream tuntas: kunci di ukuran penuh walau laporan terakhir kurang
+            st["done"] = max(st["done"], st["total"])
+
+        stream_pct = (st["done"] / st["total"]) if st["total"] else 0.0
+        stream_pct = min(max(stream_pct, 0.0), 1.0)
+        # Stream ke-idx memetakan ke slot [idx, idx+1) dari total slot.
+        pct = (min(idx, self._expected - 1) + stream_pct) / self._expected
+        done_sum = sum(s["done"] for s in self._streams.values())
+        total_sum = sum(s["total"] for s in self._streams.values())
+        return min(max(pct, 0.0), 0.99), done_sum, total_sum
+
+
 def make_progress_hook(cb=None):
     """Buat hook progres yt-dlp.
 
     cb(d) dipanggil untuk tiap event progres (dict mentah dari yt-dlp) —
     dipakai GUI untuk menampilkan progres tanpa konsol. Bila cb None
     (mode CLI), hook mencetak persentase/kecepatan/ETA ke terminal.
+
+    Catatan: untuk video DASH (mis. 1080p) yt-dlp mengunduh DUA stream
+    terpisah (video lalu audio) dan tiap stream dilaporkan 0-100% sendiri.
+    Penggabungan persen antar stream dilakukan pemanggil (GUI).
     """
     def hook(d: dict) -> None:
         if cb is not None:
@@ -640,6 +770,29 @@ def progress_hook(d: dict) -> None:
     make_progress_hook(None)(d)
 
 
+def make_pp_hook(cb=None):
+    """Buat hook postprocessor yt-dlp (fase ffmpeg setelah unduhan).
+
+    cb(d) menerima dict {"status": "started"|"finished", "label": <teks>,
+    "pp": <key>}. Dipakai GUI untuk menampilkan fase merge/ekstrak — ffmpeg
+    tidak melaporkan persen, jadi tanpa ini bar terlihat macet di ujung
+    unduhan. Bila cb None (mode CLI), label dicetak ke terminal.
+    """
+    def hook(d: dict) -> None:
+        key = d.get("postprocessor") or ""
+        label = PP_LABELS.get(key)
+        if not label:
+            return  # PP internal yt-dlp (MoveFiles dsb.) — tak perlu ditampilkan
+        status = d.get("status")
+        if cb is not None:
+            cb({"kind": "postprocess", "status": status, "label": label, "pp": key})
+        elif status == "started":
+            print(f"\n    ⚙ {label}...", flush=True)
+        elif status == "finished":
+            print(f"    ✔ {label} — selesai", flush=True)
+    return hook
+
+
 def build_outtmpl(index: int | None) -> str:
     """Template nama file yt-dlp. index=None -> tanpa prefix nomor (video tunggal)."""
     if index is None:
@@ -648,14 +801,29 @@ def build_outtmpl(index: int | None) -> str:
 
 
 def download_video(
-    url: str, out_dir: Path, index: int | None, fmt: str, progress_cb=None
+    url: str, out_dir: Path, index: int | None, fmt: str, progress_cb=None,
+    audio_codec: str = "mp3", audio_quality: str = "192",
 ) -> bool:
     """Unduh SATU video. index=None untuk video tunggal (tanpa prefix NN).
 
     progress_cb opsional: fungsi cb(dict-progres yt-dlp) untuk GUI;
     None = progres dicetak ke konsol seperti biasa.
+    audio_codec/audio_quality: utk fmt audio (FFmpegExtractAudio) — codec
+    mp3/m4a/opus/vorbis/flac/alac/wav; quality angka >=10 = bitrate kbps,
+    0-9 = VBR -q:a (0 terbaik).
+
+    progress_cb menerima DUA jenis dict (bedakan lewat kunci "kind"):
+      {"kind": "download", ...} — progres unduhan mentah yt-dlp
+      {"kind": "postprocess", "status": "started"|"finished",
+       "label": <teks fase>, "pp": <key>} — fase ffmpeg (merge/ekstrak audio)
     """
     import yt_dlp
+
+    def _route(d: dict) -> None:
+        """Tandai jenis event supaya pemanggil bisa membedakan fase unduh vs ffmpeg."""
+        if progress_cb is None:
+            return
+        progress_cb({**d, "kind": "download"})
 
     opts: dict = {
         "format": fmt,
@@ -664,7 +832,10 @@ def download_video(
         "quiet": True,
         "no_warnings": True,
         "noprogress": True,  # progres tampil lewat progress_hook saja
-        "progress_hooks": [make_progress_hook(progress_cb)],
+        "progress_hooks": [make_progress_hook(_route if progress_cb else None)],
+        # Fase ffmpeg (merge/ekstrak) tidak melaporkan persen — hook ini
+        # memberi tahu kapan fase itu mulai/selesai (GUI & CLI sama-sama pakai).
+        "postprocessor_hooks": [make_pp_hook(progress_cb)],
     }
     loc = yt_dlp_ffmpeg_location()
     if loc:
@@ -674,8 +845,8 @@ def download_video(
         opts["postprocessors"] = [
             {
                 "key": "FFmpegExtractAudio",
-                "preferredcodec": "mp3",
-                "preferredquality": "192",
+                "preferredcodec": audio_codec,
+                "preferredquality": audio_quality,
             }
         ]
     else:
@@ -684,6 +855,11 @@ def download_video(
     try:
         with yt_dlp.YoutubeDL(opts) as ydl:
             ydl.download([url])
+        if progress_cb is not None:
+            # Kunci progres di 100%: jumlah stream yt-dlp tidak selalu bisa
+            # diperkirakan dari selector format, jadi bar tak boleh bergantung
+            # pada tebakan itu saja.
+            progress_cb({"kind": "done"})
         return True
     except yt_dlp.utils.DownloadError as exc:
         # Kegagalan normal unduhan (video privat/terhapus/tidak ada format) -> skip

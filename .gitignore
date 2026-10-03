@@ -1,2 +1,21 @@
-KIT-ARSIP-v2.1.rar
-DOKUMENTASI-SCRIPT.md
+# --- Artefak runtime aplikasi (dibuat otomatis oleh script saat dipakai) ---
+downloads/
+log/
+tools/
+prereq-state.json
+failed-videos.json
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# --- Tooling lokal ---
+.zcode/
+
+# --- OS ---
+Thumbs.db
+Desktop.ini
+.DS_Store
