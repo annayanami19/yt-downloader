@@ -175,6 +175,19 @@ document.querySelectorAll(".nav-item").forEach((btn) => {
   btn.addEventListener("click", () => showPage(btn.dataset.page));
 });
 
+/* Segment Format & Cakupan — klik pindah pilihan aktif
+   (WAJIB: tanpa listener ini segmen tak berfungsi — bug "tab MP4
+   tidak bisa diklik") */
+for (const b of document.querySelectorAll("#fmtSeg .segment-btn")) {
+  b.addEventListener("click", () => {
+    setFormat(b.dataset.fmt);
+    saveSettingsSoon();
+  });
+}
+for (const b of document.querySelectorAll("#scopeSeg .segment-btn")) {
+  b.addEventListener("click", () => setScope(b.dataset.scope));
+}
+
 /* ============================================================
    Log (trim 500 baris — hemat DOM di sesi panjang)
    ============================================================ */
