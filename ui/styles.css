@@ -31,6 +31,11 @@
 
 * { box-sizing: border-box; }
 
+/* Elemen [hidden] HARUS menang atas display eksplisit dari class mana pun
+   (modal overlay, .page, .scope-row, .opt-grid) — tanpa ini layer overlay
+   transparan selalu tampil dan semua tombol tak bisa diklik. */
+[hidden] { display: none !important; }
+
 html, body {
   height: 100%;
   margin: 0;
