@@ -17,10 +17,10 @@ kedaluwarsa dan URL stream-nya ditolak.
 
 **Solusi:**
 
-1. Jalankan **Update yt-dlp** — GUI: tombol `🔄 Update yt-dlp` di footer;
-   CLI: menu `3`.
+1. Jalankan **Update yt-dlp** — GUI: tombol `🔄 Update yt-dlp` di bawah
+   sidebar; CLI: menu `3`.
 2. Tunggu sampai laporan *"diperbarui x → y"* atau *"sudah versi terbaru"*.
-3. Unduh ulang video yang gagal — GUI: tab **⚠ Riwayat Gagal** → *Unduh ulang
+3. Unduh ulang video yang gagal — GUI: halaman **Gagal** → *Unduh ulang
    semua*; CLI: menu `2` → `2`.
 
 > 📌 Ini penyebab paling umum kegagalan massal. Kalau semua unduhan gagal,
@@ -79,7 +79,7 @@ database"*): browser sedang berjalan dan mengunci file cookies-nya.
 
 - File `.part` adalah sisa unduhan yang terputus — **boleh dihapus manual**
   dari folder `downloads/`; tidak akan dipakai lagi.
-- Riwayat gagal dibersihkan lewat GUI: tab **⚠ Riwayat Gagal** →
+- Riwayat gagal dibersihkan lewat GUI: halaman **Gagal** →
   *🗑 Bersihkan riwayat*; CLI: menu `4`. Ini **hanya** menghapus daftar
   `failed-videos.json` — hasil unduhan di `downloads/` tidak disentuh.
 - Sebelum membersihkan, pertimbangkan *Unduh ulang semua* dulu supaya video
@@ -90,25 +90,26 @@ database"*): browser sedang berjalan dan mengunci file cookies-nya.
 - Coba **resolusi lebih rendah** (360p/480p) — stream 1080p+ kadang dibatasi.
 - Video **usia-terbatas / khusus member** tidak bisa diunduh tanpa login;
   tool ini memakai sesi tamu (tanpa cookies).
-- Untuk playlist besar, beri **jeda anti-bot** (tab Queue) supaya tidak
+- Untuk playlist besar, beri **jeda anti-bot** (halaman Queue) supaya tidak
   kena soft-block — lihat [Playlist & Queue](playlist-dan-queue.md).
 
 ## GUI tidak muncul / langsung tertutup
 
-1. Pastikan Python & customtkinter terpasang — buka `YT-DOWNLOAD-GUI.bat`,
-   ia akan mencoba memasang customtkinter otomatis saat pertama jalan.
+1. Pastikan Python terpasang — buka `YT-DOWNLOAD-GUI.bat`, ia akan mencoba
+   memasang **pywebview** otomatis saat pertama jalan (tampilan HTML GUI
+   memakai WebView2 yang sudah ada di Windows 10/11).
 2. Kalau masih gagal, jalankan lewat Command Prompt untuk melihat pesan
    errornya:
    ```bat
    cd /d "folder-yt-download"
    python yt_gui.py
    ```
-3. Sebagai fallback, pakai mode CLI (`YT-DOWNLOAD.bat`) — fitur unduh intinya
-   sama.
+3. Fallback: **tampilan lama** (`YT-DOWNLOAD-GUI-LEGACY.bat`, CustomTkinter)
+   atau mode CLI (`YT-DOWNLOAD.bat`) — fitur unduh intinya sama.
 
 ## Masih bermasalah?
 
-1. Buka tab **📜 Log** di GUI (atau file `log/download.log`) — cari baris
+1. Buka halaman **Log** di GUI (atau file `log/download.log`) — cari baris
    terakhir yang bertanda `GAGAL`; pesan error aslinya ada di sana.
 2. Catat pesan error + langkah yang kamu lakukan, lalu laporkan ke pembuat
    aplikasi.

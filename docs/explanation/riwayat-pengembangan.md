@@ -196,6 +196,39 @@ habis (Ctrl+Z/Ctrl+D/piped habis) keluar rapi tanpa traceback.
 > **v2.3 (icon/riwayat/rentang/cookies/settings): implementasi selesai —
 > smoke test headless lolos (instansiasi GUI, settings round-trip, history
 > API, parser rentang); menunggu uji manual user.**
+> **v3.0 (migrasi GUI ke HTML/pywebview): implementasi selesai — `py_compile`
+> + smoke test headless 16/16 lolos (event bus batch, cancel/UserCancel,
+> notifikasi native, settings round-trip, queue mapping audio, modal bridge
+> antar-thread, pause kooperatif), ukuran frontend 64 KB (<150 KB), syntax
+> app.js valid — menunggu uji manual user.**
+
+## v3.0 — Migrasi tampilan GUI ke HTML (2026-11-22)
+
+**Mengapa:** tampilan CustomTkinter sulit di-modernkan dan tata letaknya
+berantakan; HTML/CSS memberi kontrol desain penuh tanpa bergantung toolkit.
+
+**Prinsip migrasi — tanpa bug baru:** core `yt_download.py` TIDAK disentuh;
+kontrak 20 jenis event (pewaris `_handle_event` legacy) dipertahankan 1:1;
+hanya "renderer"-nya yang berubah dari widget Tkinter → DOM. Worker thread,
+`ProgressAggregator`, semantik cancel ≠ gagal, pause kooperatif, snapshot
+queue, dan timeout dialog 300 dtk semua porting apa adanya.
+
+**Keputusan arsitektur:**
+
+- **pywebview + WebView2** (riset Context7 + web) — window native dengan
+  runtime bawaan Windows 10/11; alternatif Eel/Flask ditolak (ketergantungan
+  Chrome / tanpa window native / server HTTP penuh).
+- **Event batch** — poller thread mengumpulkan event lalu mengirim SATU
+  panggilan `evaluate_js('window.__pushEvents([...])')` per ~80 ms (bukan 1
+  call per event, bukan HTTP polling) — ringan & performa terjaga.
+- **Vanilla frontend** — `ui/` tanpa framework/CDN (64 KB); WebView2 tanpa
+  bundel browser; log di-trim 500 baris; animasi hanya opacity/transform.
+- **API method tidak membaca widget** — JS mengirim state form sebagai
+  parameter eksplisit; pelajaran bug v2.4 "main thread is not in main loop"
+  tak bisa terulang.
+- **Clipboard win32 (ctypes)** — salin/paste tanpa dialog permission browser.
+- **Fallback dipertahankan** — `yt_gui_legacy.py` + launcher legacy, jadi
+  ada jalan kembali tanpa git revert.
 
 ## Insiden produksi: HTTP 403 massal (2026-08-24 02:06–02:09)
 

@@ -42,7 +42,7 @@ atau campuran video + playlist dengan format berbeda-beda.
    klik **➕ Tambah ke Queue**. Kolom URL otomatis dikosongkan.
 2. Ulangi untuk semua URL berikutnya — **tiap item boleh beda format**
    (mis. item 1 MP4 1080p, item 2 MP3, item 3 seluruh playlist).
-3. Buka tab **📋 Queue** untuk meninjau daftar; hapus item yang salah
+3. Buka halaman **Queue** untuk meninjau daftar; hapus item yang salah
    dengan tombol ✖.
 4. Klik **▶ Jalankan Queue (n)** — semua item diproses berurutan dalam satu
    klik. Tombol **Batalkan** berlaku juga untuk queue.
@@ -52,11 +52,11 @@ Catatan:
 - URL duplikat ditolak otomatis saat ditambahkan.
 - URL yang ditambahkan **saat queue sedang berjalan** tidak ikut run berjalan
   — masuk ke run berikutnya. Menghapus item saat berjalan aman.
-- Video yang gagal tetap masuk tab **⚠ Riwayat Gagal** dan bisa diunduh ulang.
+- Video yang gagal tetap masuk halaman **Gagal** dan bisa diunduh ulang.
 
 ## Atur jeda anti-bot (penting untuk queue panjang)
 
-Di tab **📋 Queue** ada menu **⏱ Jeda antar video** (5/8/10/15/20/30/60 dtk).
+Di halaman **Queue** ada menu **⏱ Jeda antar video** (5/8/10/15/20/30/60 dtk).
 Setiap video diselingi jeda **acak 1–2× nilai dasar** yang kamu pilih, dengan
 countdown yang tampil di status dan bisa dibatalkan. Video pertama langsung
 jalan tanpa jeda.
@@ -98,7 +98,7 @@ tersimpan.
 
 ## Lihat hasilnya
 
-Klik **📁 Buka Folder Unduhan** di footer. Struktur hasil:
+Klik **📁 Buka Folder** di bawah sidebar. Struktur hasil:
 
 - Video tunggal → `downloads/<judul>.mp4` (tanpa prefix)
 - Playlist → `downloads/<judul-playlist>/01_<judul>.mp4` (berprefix nomor)

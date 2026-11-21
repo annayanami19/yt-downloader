@@ -8,6 +8,56 @@ dan project ini menggunakan penomoran versi bergaya
 (modifikasi: urutan fitur dalam satu versi, tanpa jaminan kompatibilitas API
 publik karena ini aplikasi akhir, bukan library).
 
+## [3.0] - 2026-11-22
+
+Migrasi tampilan GUI dari CustomTkinter ke **HTML (pywebview/WebView2)** —
+desain dark modern dengan navigasi sidebar. Logika unduh (`yt_download.py`)
+TIDAK berubah; semua fitur GUI lama dipertahankan dengan perilaku yang sama.
+Tampilan lama tetap tersedia sebagai fallback.
+
+### Added
+
+- **GUI HTML baru** (`ui/index.html` + `ui/styles.css` + `ui/app.js`) —
+  tampilan dark modern tanpa framework/CDN (total <150 KB), window native
+  via pywebview memakai **WebView2** (runtime bawaan Windows 10/11 — tanpa
+  browser bundel, tanpa build step).
+- **Layout sidebar** — 5 halaman fokus (Unduh, Queue, Riwayat, Gagal, Log)
+  dengan badge jumlah item + grup tombol alat di bawah sidebar; opsi
+  cookies/jaringan masuk section "Opsi lanjutan" yang bisa dilipat.
+- **Toast + badge** — notifikasi ringan di pojok dan badge angka di sidebar;
+  ditambah bell + flash taskbar + prefix ✅/❌ di judul window (paritas
+  notifikasi GUI lama).
+- **Fallback GUI lama** — `yt_gui_legacy.py` (CustomTkinter) dipertahankan;
+  jalankan lewat `YT-DOWNLOAD-GUI-LEGACY.bat` bila GUI HTML bermasalah.
+- `pywebview` masuk `requirements.txt`; `YT-DOWNLOAD-GUI.bat` kini
+  auto-install pywebview sekali saja.
+
+### Changed
+
+- **Arsitektur event dipertahankan** — GUI baru memakai pola worker thread +
+  queue event yang sama dengan GUI lama; semua 20 jenis event (log, status,
+  file_progress, postprocess, summary, modal, dll.) dikirim ke tampilan
+  dalam SATU panggilan batch `evaluate_js` per ~80 ms (bukan 1 call per
+  event, bukan polling HTTP).
+- **Dialog GUI → modal web** — pemilih rentang playlist, konfirmasi
+  (install/uninstall/bersihkan riwayat/kosongkan queue), dan pemilih format
+  unduh ulang kini modal HTML; semantik timeout 300 dtk tetap.
+- **Clipboard** via win32 API (ctypes) — salin/paste tanpa dialog permission
+  browser.
+- `docs/reference/antarmuka-gui.md` ditulis ulang utk layout sidebar;
+  `README.md`, `docs/reference/struktur-file.md`, troubleshooting, dan
+  dokumen explanation ikut disesuaikan.
+
+### Fixed
+
+- Setiap perubahan opsi GUI kini tersinkron ke `settings.json` tanpa flag
+  `_settings_ready` (GUI baru membaca settings via bootstrap, bukan widget).
+
+### Removed
+
+- `customtkinter` bukan lagi dependensi GUI utama (hanya untuk fallback
+  legacy).
+
 ## [2.4] - 2026-11-08
 
 Rilis fitur audio lengkap (normalisasi volume, channel, metadata & cover art,

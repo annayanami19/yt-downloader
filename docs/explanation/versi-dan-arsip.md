@@ -11,7 +11,7 @@ Project memakai **Semantic Versioning** (modifikasi ringan):
 
 | Naik | Kapan | Contoh |
 |---|---|---|
-| **Major** (x.0.0) | Perombakan besar / tidak kompatibel mundur | v1 → v2 (video tunggal + launcher; ganti nama file inti) |
+| **Major** (x.0.0) | Perombakan besar / tidak kompatibel mundur | v1 → v2 (video tunggal + launcher); v2 → v3 (migrasi tampilan GUI ke HTML) |
 | **Minor** (x.y.0) | Fitur baru, tetap kompatibel | v2.0 → v2.1 (menu baru) → v2.2 (GUI) |
 | **Patch** (x.y.z) | Perbaikan bug saja | *(belum pernah)* |
 
@@ -27,7 +27,9 @@ dijaga adalah **format data lokal** (`failed-videos.json`,
 | v2.0 | 2026-08-24 | `yt_download.py` — video tunggal + MP3 + launcher |
 | v2.1 | 2026-08-24 | Update yt-dlp + bersihkan riwayat gagal |
 | v2.2 | 2026-09-06 | GUI + Queue + jeda anti-bot + kualitas audio |
-| **v2.3** | 2026-10-03 | **Icon + riwayat unduhan + rentang playlist + cookies + settings** |
+| v2.3 | 2026-10-03 | Icon + riwayat unduhan + rentang playlist + cookies + settings |
+| v2.4 | 2026-11-08 | Fitur audio lengkap (loudnorm/mono/metadata) + pause + 14 perbaikan bug |
+| **v3.0** | 2026-11-22 | **Migrasi tampilan GUI ke HTML (pywebview/WebView2) — sidebar dark modern; CustomTkinter jadi fallback** |
 
 Detail perubahan per versi: [CHANGELOG.md](../../CHANGELOG.md).
 

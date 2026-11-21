@@ -2,12 +2,14 @@
 
 > Alat unduh video tunggal / playlist YouTube sebagai video MP4 atau audio —
 > base Python, launcher Windows (CLI + GUI).
-> Versi **v2.3** · Status: implementasi selesai & teruji.
+> Versi **v3.0** · Status: implementasi selesai & teruji.
 
 Unduh video tunggal atau seluruh playlist YouTube dalam satu klik. Tersedia
 dua antarmuka: **menu interaktif CLI** (via `YT-DOWNLOAD.bat`) dan
-**GUI modern** (via `YT-DOWNLOAD-GUI.bat`, CustomTkinter) dengan Queue,
-jeda anti-bot, serta pilihan codec audio.
+**GUI HTML modern** (via `YT-DOWNLOAD-GUI.bat`, tampilan dark berbasis
+HTML/pywebview dengan navigasi sidebar) dengan Queue, jeda anti-bot, serta
+pilihan codec audio. Tampilan lama (CustomTkinter) tersedia sebagai fallback
+via `YT-DOWNLOAD-GUI-LEGACY.bat`.
 
 ---
 
@@ -24,10 +26,10 @@ jeda anti-bot, serta pilihan codec audio.
 - **GUI + Queue** — kumpulkan banyak URL (format boleh beda per item) lalu
   jalankan semuanya dalam satu klik; jeda anti-bot acak antar video
   (rekomendasi wiki yt-dlp untuk sesi tamu).
-- **Riwayat unduhan** — tab khusus daftar unduhan sukses (waktu, lokasi file)
-  dengan tombol Buka File/Folder. Entri bisa **diunduh ulang dengan format
-  lain** (mis. MP4 → MP3) atau **dimasukkan kembali ke Queue** tanpa paste
-  ulang URL.
+- **Riwayat unduhan** — halaman khusus daftar unduhan sukses (waktu, lokasi
+  file) dengan tombol Buka File/Folder. Entri bisa **diunduh ulang dengan
+  format lain** (mis. MP4 → MP3) atau **dimasukkan kembali ke Queue** tanpa
+  paste ulang URL.
 - **Cookies browser** — dukung video age-restricted/butuh login lewat cookies
   Chrome/Edge/Firefox/Brave/Opera/Vivaldi.
 - **Nyaman dipakai** — settings tersimpan antar sesi; tombol paste + deteksi
@@ -49,7 +51,7 @@ jeda anti-bot, serta pilihan codec audio.
    **`YT-DOWNLOAD.bat`** (mode menu teks).
 2. Klik **🧰 Install Prasyarat** sekali saja (GUI) / pilih `1` (CLI).
 3. Tempel URL → pilih format → **⬇ Mulai Unduh**; atau kumpulkan banyak URL
-   di tab **📋 Queue** → **▶ Jalankan Queue**.
+   di halaman **Queue** → **▶ Jalankan Queue**.
 
 Pintasan CLI:
 
@@ -78,9 +80,12 @@ kerangka [Diátaxis](https://diataxis.fr/):
 ```text
 yt=download/
 ├── yt_download.py          ← script inti (logika unduh + prasyarat + CLI)
-├── yt_gui.py               ← mode GUI (CustomTkinter)
+├── yt_gui.py               ← mode GUI (HTML — pywebview/WebView2)
+├── yt_gui_legacy.py        ← fallback GUI lama (CustomTkinter)
+├── ui/                     ← frontend GUI HTML (index.html, styles.css, app.js)
 ├── YT-DOWNLOAD.bat         ← launcher CLI Windows
-├── YT-DOWNLOAD-GUI.bat     ← launcher GUI Windows
+├── YT-DOWNLOAD-GUI.bat     ← launcher GUI Windows (auto-install pywebview)
+├── YT-DOWNLOAD-GUI-LEGACY.bat ← launcher fallback tampilan lama
 ├── requirements.txt        ← dependensi pip
 ├── assets/                 ← icon aplikasi (.ico + .png)
 ├── scripts/                ← generator icon (make_icon.py)
@@ -104,7 +109,8 @@ Selengkapnya: [docs/how-to/troubleshooting.md](docs/how-to/troubleshooting.md)
 
 ## 📦 Versi
 
-Versi saat ini: **v2.3** (icon aplikasi + riwayat unduhan + pemilih rentang
-playlist + cookies browser + settings tersimpan).
+Versi saat ini: **v3.0** (migrasi GUI ke HTML — tampilan dark modern berbasis
+pywebview/WebView2 dengan navigasi sidebar; tampilan CustomTkinter
+dipertahankan sebagai fallback).
 Riwayat perubahan: [CHANGELOG.md](CHANGELOG.md) ·
 Kebijakan versi & arsip: [docs/explanation/versi-dan-arsip.md](docs/explanation/versi-dan-arsip.md)

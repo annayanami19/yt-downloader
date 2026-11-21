@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>YT DOWNLOAD</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <!-- ============ SIDEBAR ============ -->
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-icon">⬇</div>
+      <div class="brand-text">
+        <span class="brand-name">YT DOWNLOAD</span>
+        <span class="brand-sub">MP4 / MP3 · YouTube</span>
+      </div>
+    </div>
+
+    <nav class="nav" id="nav">
+      <button class="nav-item active" data-page="download">
+        <span class="nav-icon">▶</span> Unduh
+      </button>
+      <button class="nav-item" data-page="queue">
+        <span class="nav-icon">≡</span> Queue
+        <span class="badge" id="badgeQueue" hidden>0</span>
+      </button>
+      <button class="nav-item" data-page="history">
+        <span class="nav-icon">✓</span> Riwayat
+        <span class="badge" id="badgeHistory" hidden>0</span>
+      </button>
+      <button class="nav-item" data-page="failed">
+        <span class="nav-icon">!</span> Gagal
+        <span class="badge badge-warn" id="badgeFailed" hidden>0</span>
+      </button>
+      <button class="nav-item" data-page="log">
+        <span class="nav-icon">≡</span> Log
+      </button>
+    </nav>
+
+    <div class="sidebar-tools">
+      <button class="tool-btn" id="btnSetup" data-busy-disable>🧰 Install Prasyarat</button>
+      <button class="tool-btn" id="btnUpdate" data-busy-disable>🔄 Update yt-dlp</button>
+      <button class="tool-btn" id="btnOpenFolder">📁 Buka Folder</button>
+      <button class="tool-btn" id="btnClearScreen" data-busy-disable>🧹 Bersihkan Tampilan</button>
+      <button class="tool-btn danger" id="btnUninstall" data-busy-disable>Uninstall prasyarat</button>
+      <p class="tool-note">GUI HTML v3.0 · fallback: YT-DOWNLOAD-GUI-LEGACY.bat</p>
+    </div>
+  </aside>
+
+  <!-- ============ KONTEN ============ -->
+  <main class="main">
+    <header class="topbar">
+      <div class="chips">
+        <span class="chip" id="chipYtdlp">yt-dlp: memeriksa…</span>
+        <span class="chip" id="chipFfmpeg">ffmpeg: memeriksa…</span>
+      </div>
+    </header>
+
+    <!-- ===== Halaman Unduh ===== -->
+    <section class="page" id="page-download">
+      <div class="card">
+        <div class="url-row">
+          <input type="text" id="urlInput" class="url-input"
+                 placeholder="Tempel URL di sini — video: youtube.com/watch?v=… · playlist: youtube.com/playlist?list=…"
+                 spellcheck="false" autocomplete="off">
+          <button class="btn" id="btnPaste" data-busy-disable>📋 Paste</button>
+          <button class="btn" id="btnInfo" data-busy-disable>Cek Info</button>
+        </div>
+
+        <p class="info-box" id="infoBox">📎 Info akan tampil di sini setelah URL dicek (opsional sebelum unduh).</p>
+
+        <div class="scope-row" id="scopeRow" hidden>
+          <span class="field-label">Cakupan:</span>
+          <div class="segment" id="scopeSeg">
+            <button class="segment-btn active" data-scope="video">🎬 Video ini saja</button>
+            <button class="segment-btn" data-scope="playlist">📂 Seluruh playlist</button>
+          </div>
+        </div>
+
+        <div class="format-row">
+          <span class="field-label">Format:</span>
+          <div class="segment" id="fmtSeg">
+            <button class="segment-btn active" data-fmt="video">🎬 Video (MP4)</button>
+            <button class="segment-btn" data-fmt="audio">🎵 Audio (MP3)</button>
+          </div>
+          <div class="res-wrap" id="resWrap">
+            <span class="field-label">Resolusi:</span>
+            <select class="select" id="resSelect" data-busy-disable></select>
+          </div>
+        </div>
+
+        <!-- Opsi audio — tampil hanya saat format Audio -->
+        <div class="audio-opts" id="audioOpts" hidden>
+          <div class="opt-grid">
+            <label class="field-label" for="codecSelect">Format audio</label>
+            <select class="select" id="codecSelect" data-busy-disable></select>
+            <label class="field-label" for="aqualitySelect">Kualitas</label>
+            <select class="select" id="aqualitySelect" data-busy-disable></select>
+            <label class="field-label" for="volSelect">Volume</label>
+            <select class="select" id="volSelect" data-busy-disable></select>
+            <label class="field-label" for="chanSelect">Channel</label>
+            <select class="select" id="chanSelect" data-busy-disable></select>
+            <label class="field-label" for="alangSelect">Bahasa</label>
+            <select class="select" id="alangSelect" data-busy-disable></select>
+            <span class="hint" id="alangHint">track audio utk video multi-bahasa — klik 'Cek Info' dulu agar daftar tracknya muncul</span>
+            <label class="check" for="tagsCheck">
+              <input type="checkbox" id="tagsCheck"> Metadata &amp; cover art
+            </label>
+          </div>
+        </div>
+
+        <!-- Opsi lanjutan (cookies & jaringan) — selalu ada, bisa dilipat -->
+        <details class="advanced">
+          <summary>Opsi lanjutan</summary>
+          <div class="opt-grid adv-grid">
+            <label class="field-label" for="cookiesSelect">🍪 Cookies</label>
+            <select class="select" id="cookiesSelect" data-busy-disable></select>
+            <span class="hint">pakai cookies login browser utk video age-restricted/butuh akun (tutup browser bila error profil terkunci)</span>
+            <label class="field-label" for="ipv4Select">🌐 Jaringan</label>
+            <select class="select" id="ipv4Select" data-busy-disable></select>
+            <span class="hint">pilih 'Paksa IPv4' bila memakai WARP Traffic &amp; DNS (HTTPS) — video gagal cek info/unduh tanpa ini</span>
+          </div>
+ </details>
+      </div>
+
+      <!-- Kartu progres -->
+      <div class="card progress-card">
+        <p class="status-text" id="statusText">Siap.</p>
+        <div class="bar-row">
+          <span class="bar-label">Total</span>
+          <div class="bar" id="barTotal"><div class="bar-fill" id="barTotalFill"></div></div>
+          <span class="bar-value" id="lblTotal">—</span>
+        </div>
+        <div class="bar-row">
+          <span class="bar-label">File</span>
+          <div class="bar" id="barFile"><div class="bar-fill" id="barFileFill"></div></div>
+          <span class="bar-value" id="lblFile">—</span>
+        </div>
+        <div class="action-row">
+          <button class="btn primary" id="btnDownload" data-busy-disable>⬇ Mulai Unduh</button>
+          <button class="btn" id="btnQueueAdd" data-busy-disable>➕ Tambah ke Queue</button>
+          <button class="btn ghost" id="btnCancel" disabled>✖ Batalkan</button>
+          <button class="btn warn-ghost" id="btnPause" disabled>⏸ Jeda</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== Halaman Queue ===== -->
+    <section class="page" id="page-queue" hidden>
+      <div class="page-header">
+        <h2>📋 Queue Unduhan</h2>
+        <p>Banyak URL dijalankan berurutan dalam satu klik — format/resolusi boleh berbeda per item.</p>
+      </div>
+      <div class="card queue-delay-card">
+        <span class="field-label" for="delaySelect">⏱ Jeda antar video:</span>
+        <select class="select narrow" id="delaySelect" data-busy-disable></select>
+        <span class="hint">dtk — diacak 1–2× per video. Minimal 5 dtk sesuai rekomendasi yt-dlp (sesi tamu); batas minimal tetap, tidak bisa diubah.</span>
+      </div>
+      <div class="card list-card" id="queueList"></div>
+      <div class="action-row sticky-actions">
+        <button class="btn primary" id="btnQueueRun" data-busy-disable disabled>▶ Jalankan Queue (0)</button>
+        <button class="btn danger-ghost" id="btnQueueClear" data-busy-disable disabled>🗑 Kosongkan Queue</button>
+      </div>
+    </section>
+
+    <!-- ===== Halaman Riwayat ===== -->
+    <section class="page" id="page-history" hidden>
+      <div class="page-header">
+        <h2>✅ Riwayat Unduhan</h2>
+        <p>Hasil unduhan yang berhasil — centang entri untuk aksi. Entri lama tidak terhapus saat diunduh ulang.</p>
+      </div>
+      <div class="card list-card" id="historyList"></div>
+      <div class="action-row sticky-actions wrap">
+        <button class="btn" id="btnHistReload" data-busy-disable>🔄 Muat ulang</button>
+        <button class="btn" id="btnHistOpenFile" disabled>📂 Buka File</button>
+        <button class="btn" id="btnHistOpenFolder" disabled>📁 Buka Folder</button>
+        <button class="btn" id="btnHistCopyLink" disabled>📋 Salin Link</button>
+        <button class="btn primary" id="btnHistRedownload" disabled>⬇ Unduh ulang</button>
+        <button class="btn" id="btnHistToQueue" disabled>➕ Tambah ke Queue</button>
+        <button class="btn danger-ghost right" id="btnHistClear" data-busy-disable disabled>🗑 Bersihkan riwayat</button>
+      </div>
+    </section>
+
+    <!-- ===== Halaman Gagal ===== -->
+    <section class="page" id="page-failed" hidden>
+      <div class="page-header">
+        <h2>⚠ Riwayat Gagal</h2>
+        <p>Video yang gagal diunduh tercatat di sini — centang lalu unduh ulang (maks 3× per video).</p>
+      </div>
+      <div class="card list-card" id="failedList"></div>
+      <div class="action-row sticky-actions wrap">
+        <button class="btn" id="btnFailReload" data-busy-disable>🔄 Muat ulang</button>
+        <button class="btn primary" id="btnFailRetrySel" disabled>⬇ Unduh ulang terpilih</button>
+        <button class="btn" id="btnFailRetryAll" data-busy-disable disabled>⬇ Unduh ulang semua</button>
+        <button class="btn danger-ghost right" id="btnFailClear" data-busy-disable disabled>🗑 Bersihkan riwayat</button>
+      </div>
+    </section>
+
+    <!-- ===== Halaman Log ===== -->
+    <section class="page" id="page-log" hidden>
+      <div class="page-header">
+        <h2>📜 Log Aktivitas</h2>
+        <p>Semua aktivitas aplikasi — file log harian tetap ditulis ke log/download.log.</p>
+      </div>
+      <div class="card log-card">
+        <div class="log-box" id="logBox"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ============ MODAL ============ -->
+  <div class="modal-overlay" id="modalOverlay" hidden>
+    <div class="modal" id="modalBox"></div>
+  </div>
+
+  <!-- ============ TOAST ============ -->
+  <div class="toast-wrap" id="toastWrap"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>

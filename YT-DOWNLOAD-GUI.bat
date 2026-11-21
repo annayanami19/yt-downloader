@@ -3,7 +3,7 @@ setlocal EnableExtensions
 rem ============================================================
 rem  YT DOWNLOAD - Launcher GUI (klik ganda untuk membuka aplikasi)
 rem  - Deteksi Python: py -3 dulu, fallback python
-rem  - Auto-install customtkinter (tampilan GUI) sekali saja
+rem  - Auto-install pywebview (runtime UI HTML) sekali saja
 rem  - Jalankan GUI tanpa jendela konsol (pythonw bila tersedia)
 rem ============================================================
 cd /d "%~dp0"
@@ -23,11 +23,11 @@ if not defined PY (
   exit /b 1
 )
 
-rem --- Pastikan customtkinter tersedia untuk GUI (sekali saja) ---
-%PY% -c "import customtkinter" >nul 2>&1
+rem --- Pastikan pywebview tersedia untuk GUI HTML (sekali saja) ---
+%PY% -c "import webview" >nul 2>&1
 if errorlevel 1 (
-  echo Menyiapkan tampilan GUI sekali saja: menginstall customtkinter...
-  %PY% -m pip install -U customtkinter
+  echo Menyiapkan tampilan GUI sekali saja: menginstall pywebview...
+  %PY% -m pip install -U pywebview
 )
 
 rem --- Cari pythonw.exe (GUI tanpa jendela konsol) ---

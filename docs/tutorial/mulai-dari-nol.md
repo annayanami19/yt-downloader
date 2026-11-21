@@ -82,5 +82,5 @@ Sekarang kamu bisa:
 - **Ada error?** → [How-to: Troubleshooting](../how-to/troubleshooting.md)
 
 > Kalau nanti semua unduhan mendadak gagal, hal pertama yang dicoba:
-> **Update yt-dlp** (tombol di footer GUI / menu `3` di CLI). YouTube sering
+> **Update yt-dlp** (tombol di bawah sidebar GUI / menu `3` di CLI). YouTube sering
 > berubah dan versi lama akan ditolak.

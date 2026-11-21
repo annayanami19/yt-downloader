@@ -10,10 +10,13 @@ runtime, dan bagaimana penamaan hasil unduhan.
 ```text
 yt=download/
 ├── yt_download.py          ← script inti: logika unduh + prasyarat + menu CLI
-├── yt_gui.py               ← mode GUI (CustomTkinter) — memakai yt_download.py
+├── yt_gui.py               ← mode GUI HTML (backend pywebview + event bus)
+├── yt_gui_legacy.py        ← fallback GUI lama (CustomTkinter, fitur sama)
+├── ui/                     ← frontend GUI HTML: index.html + styles.css + app.js
 ├── YT-DOWNLOAD.bat         ← launcher CLI Windows (double-click)
-├── YT-DOWNLOAD-GUI.bat     ← launcher GUI Windows (auto-install customtkinter)
-├── requirements.txt        ← dependensi pip: yt-dlp, customtkinter
+├── YT-DOWNLOAD-GUI.bat     ← launcher GUI Windows (auto-install pywebview)
+├── YT-DOWNLOAD-GUI-LEGACY.bat ← launcher fallback tampilan lama (customtkinter)
+├── requirements.txt        ← dependensi pip: yt-dlp, pywebview, customtkinter*
 ├── README.md               ← ringkasan project & mulai cepat
 ├── CHANGELOG.md            ← riwayat perubahan per versi
 ├── .gitignore              ← pengecualian artefak runtime & Python
@@ -32,9 +35,12 @@ yt=download/
 ├── tools/ffmpeg/           ← ffmpeg + ffprobe portable (Windows, auto-download)
 ├── prereq-state.json       ← manifest prasyarat yang diinstall script
 ├── failed-videos.json      ← daftar video gagal (untuk unduh ulang)
-├── history.json            ← riwayat unduhan sukses (tab ✅ Riwayat Unduhan)
+├── history.json            ← riwayat unduhan sukses (halaman Riwayat)
 └── settings.json           ← preferensi GUI tersimpan (resolusi/audio/dll)
 ```
+
+\* `customtkinter` hanya dipakai fallback legacy — boleh dihapus bila tidak
+pernah menjalankan `YT-DOWNLOAD-GUI-LEGACY.bat`.
 
 > Folder & file **runtime** dibuat otomatis oleh script saat pertama dipakai.
 > Menghapusnya aman (kecuali `downloads/` yang berisi hasilmu!) — script akan
@@ -113,7 +119,7 @@ hanya menghapus miliknya sendiri:
 ## Skema `history.json`
 
 Riwayat unduhan **sukses** (terbaru di depan, maks 500 entri — yang terlama
-dibuang otomatis). Dipakai tab **✅ Riwayat Unduhan**:
+dibuang otomatis). Dipakai halaman **Riwayat**:
 
 ```json
 [
