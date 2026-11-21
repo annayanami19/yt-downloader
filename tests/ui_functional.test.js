@@ -7,6 +7,10 @@
    Yang diuji = PERILAKU (atribut, disabled, teks, panggilan API) —
    bukan tampilan visual.
 
+   COVERAGE: SEMUA 25 tombol + nav (5 halaman) + 2 segmen + seluruh
+   handler event JS (31 kind) + settings/clipboard/toast/modal — tanpa
+   terkecuali (lihat tabel di tests/README.md).
+
    Menjalankan (jsdom terinstall terpisah, di luar repo):
      npm install jsdom            # di folder deps mana pun, sekali saja
      NODE_PATH="<folder-deps>/node_modules" node tests/ui_functional.test.js
@@ -74,15 +78,17 @@ const lastCall = (name) => {
   return null;
 };
 const push = (...evs) => window.__pushEvents(evs);
+const change = (el) => el.dispatchEvent(new window.Event("change", { bubbles: true }));
 
-const BOOT = {
-  resolutions: [
-    { label: "360p", fmt: "bestvideo[height<=360]+bestaudio/best[height<=360]/best" },
-    { label: "480p", fmt: "bestvideo[height<=480]+bestaudio/best[height<=480]/best" },
-    { label: "720p", fmt: "bestvideo[height<=720]+bestaudio/best[height<=720]/best" },
-    { label: "1080p", fmt: "bestvideo[height<=1080]+bestaudio/best[height<=1080]/best" },
-    { label: "Best (tertinggi)", fmt: "bestvideo+bestaudio/best" },
-  ],
+const RES = [
+  { label: "360p", fmt: "f360" },
+  { label: "480p", fmt: "f480" },
+  { label: "720p", fmt: "f720" },
+  { label: "1080p", fmt: "f1080" },
+  { label: "Best (tertinggi)", fmt: "fbest" },
+];
+const BOOT_BASE = {
+  resolutions: RES,
   defaultResolution: "720p",
   audioCodecs: ["MP3", "M4A (AAC)", "Opus", "Vorbis (OGG)", "FLAC (lossless)", "ALAC (lossless)", "WAV (lossless)"],
   audioQualities: ["320 kbps (terbaik)", "256 kbps", "192 kbps (bawaan)", "128 kbps", "96 kbps", "64 kbps (hemat)", "VBR q0 (terbaik)", "VBR q2 (rekomendasi)", "VBR q5 (sedang)"],
@@ -100,22 +106,32 @@ const BOOT = {
 (async () => {
   // ---- T0 Bootstrap & dropdown terisi ----
   check("T0 on_ready dipanggil saat init", lastCall("on_ready") !== null);
-  push(["boot", BOOT]);
+  push(["boot", BOOT_BASE]);
   check("T0 dropdown resolusi 5 opsi", $("resSelect").options.length === 5);
   check("T0 default resolusi 720p", $("resSelect").value === "720p");
   check("T0 dropdown codec 7 opsi", $("codecSelect").options.length === 7);
+  check("T0 dropdown kualitas 9 opsi", $("aqualitySelect").options.length === 9);
+  check("T0 dropdown volume 2 opsi", $("volSelect").options.length === 2);
+  check("T0 dropdown channel 2 opsi", $("chanSelect").options.length === 2);
+  check("T0 dropdown bahasa bawaan Asli (auto)",
+        $("alangSelect").value === "Asli (auto)" && $("alangSelect").options.length === 1);
+  check("T0 dropdown cookies 7 opsi", $("cookiesSelect").options.length === 7);
+  check("T0 dropdown jaringan 2 opsi", $("ipv4Select").options.length === 2);
   check("T0 dropdown delay 7 opsi", $("delaySelect").options.length === 7);
   check("T0 chip yt-dlp ok", $("chipYtdlp").className.includes("ok") &&
         $("chipYtdlp").textContent.includes("2026.11.10"));
+  check("T0 chip ffmpeg ok", $("chipFfmpeg").className.includes("ok"));
   check("T0 apply_ipv4_mode dipanggil (default paksa IPv4)",
         lastCall("apply_ipv4_mode") && lastCall("apply_ipv4_mode")[1] === true);
 
-  // ---- T1 Navigasi sidebar ----
-  click(document.querySelector('.nav-item[data-page="queue"]'));
-  check("T1 halaman Queue tampil", $("page-queue").hidden === false);
-  check("T1 halaman Unduh tersembunyi", $("page-download").hidden === true);
+  // ---- T1 Navigasi sidebar: SEMUA 5 halaman ----
+  for (const page of ["queue", "history", "failed", "log", "download"]) {
+    click(document.querySelector(`.nav-item[data-page="${page}"]`));
+    check(`T1 nav ${page} tampil & lainnya sembunyi`,
+          $("page-" + page).hidden === false &&
+          document.querySelectorAll(".page:not([hidden])").length === 1);
+  }
   click(document.querySelector('.nav-item[data-page="download"]'));
-  check("T1 kembali ke Unduh", $("page-download").hidden === false);
 
   // ---- T2 SEGMENT FORMAT (bug yang dilaporkan: tidak bisa diklik) ----
   const btnAudio = document.querySelector('#fmtSeg [data-fmt="audio"]');
@@ -158,7 +174,7 @@ const BOOT = {
         dl[1].scope === "video", dl && dl[1]);
   click(btnAudio);
   $("codecSelect").value = "Opus";
-  $("codecSelect").dispatchEvent(new window.Event("change", { bubbles: true }));
+  change($("codecSelect"));
   click($("btnDownload"));
   dl = lastCall("start_download");
   check("T6 payload audio: fmtKind/acodec",
@@ -167,14 +183,19 @@ const BOOT = {
   click($("btnQueueAdd"));
   check("T6 Tambah ke Queue -> add_to_queue", lastCall("add_to_queue") !== null);
 
-  // ---- T7 Info video (track audio) ----
+  // ---- T7 Info video (track audio) & info playlist ----
   push(["info_video", "Ch", 90, "Judul Video", [
     { label: "en — Original", format_ids: ["1"] },
     { label: "en — Dubbed", format_ids: ["2"] },
   ]]);
   check("T7 infoBox & dropdown bahasa terisi",
         $("infoBox").textContent.includes("Judul Video") &&
-        $("alangSelect").options.length === 3);
+        $("alangSelect").options.length === 3 &&
+        $("alangSelect").textContent.includes("en — Dubbed"));
+  push(["info_playlist", "Playlist Uji", 12]);
+  check("T7 infoBox playlist: judul + jumlah",
+        $("infoBox").textContent.includes("Playlist Uji") &&
+        $("infoBox").textContent.includes("12"));
 
   // ---- T8 Progres realtime (width dinormalisasi CSS: pakai parseFloat) ----
   push(["file_progress", 0.5, "10 MiB", "20 MiB", "4.2 MiB/s", 31, 0.5]);
@@ -190,38 +211,65 @@ const BOOT = {
   push(["video_start", 3, 10, "vid 3"]);
   check("T8 label Total posisi batch",
         $("lblTotal").textContent.includes("Video 3/10"));
+  push(["item_start", 2, 5, "item URL"]);
+  check("T8 prefix Item utk queue",
+        $("lblTotal").textContent.includes("Item 2/5"));
+  push(["video_done", 3, 10, "vid 3", true]);
+  check("T8 video_done -> log ✅",
+        $("logBox").textContent.includes("✅ [3/10] vid 3"));
+  push(["file_done", 1.0]);
+  check("T8 file_done -> 100% selesai",
+        parseFloat($("barFileFill").style.width) === 100 &&
+        $("lblFile").textContent.includes("100.0% · selesai"));
 
   // ---- T9 Busy state ----
   push(["busy", true, "Mengunduh..."]);
-  check("T9 busy -> tombol utama nonaktif",
-        $("btnDownload").disabled && $("btnInfo").disabled && $("btnSetup").disabled);
+  check("T9 busy -> SEMUA tombol data-busy-disable nonaktif",
+        ["btnDownload", "btnInfo", "btnSetup", "btnUpdate", "btnUninstall",
+         "btnClearScreen", "btnPaste", "btnQueueAdd",
+         "btnQueueRun", "btnQueueClear", "btnFailReload", "btnFailRetryAll",
+         "btnFailClear", "btnHistReload", "btnHistClear", "delaySelect",
+         "cookiesSelect", "resSelect", "codecSelect", "aqualitySelect",
+         "volSelect", "chanSelect", "alangSelect", "ipv4Select"]
+          .every((id) => $(id).disabled === true));
+  check("T9 Buka Folder TETAP aktif saat busy (paritas legacy)",
+        $("btnOpenFolder").disabled === false);
   check("T9 busy -> Cancel/Jeda aktif", !$("btnCancel").disabled && !$("btnPause").disabled);
   check("T9 status tugas", $("statusText").textContent.includes("Mengunduh..."));
   check("T9 bar indeterminate saat mulai",
-        $("barTotalFill").classList.contains("indeterminate"));
-  push(["file_progress", 0.2, "", "", "", null, null]);
-  check("T9 progres masuk -> determinate lagi",
-        !$("barTotalFill").classList.contains("indeterminate"));
+        $("barTotalFill").classList.contains("indeterminate") &&
+        $("barFileFill").classList.contains("indeterminate"));
 
-  // ---- T10 Fase ffmpeg (indeterminate File saja) ----
+  // ---- T10 Tombol Cancel & Pause saat busy ----
+  click($("btnCancel"));
+  check("T10 klik Batalkan -> cancel()", lastCall("cancel") !== null);
+  click($("btnPause"));
+  check("T10 klik Jeda -> pause_toggle()", lastCall("pause_toggle") !== null);
+  push(["pause_state", true]);
+  check("T10 tombol Jeda jadi Lanjut", $("btnPause").textContent.includes("Lanjut"));
+  push(["pause_state", false]);
+  check("T10 kembali ke Jeda", $("btnPause").textContent.includes("Jeda"));
+
+  // ---- T11 Fase ffmpeg, determinate kembali, summary, worker_done ----
+  push(["file_progress", 0.2, "", "", "", null, null]);
+  check("T11 progres masuk -> determinate lagi",
+        !$("barTotalFill").classList.contains("indeterminate"));
   push(["postprocess", "started", "Menggabungkan"]);
-  check("T10 label & bar File berputar",
+  check("T11 label & bar File berputar, Total tetap deterministik",
         $("lblFile").textContent.includes("Menggabungkan") &&
         $("barFileFill").classList.contains("indeterminate") &&
         !$("barTotalFill").classList.contains("indeterminate"));
   push(["postprocess", "finished"]);
-  check("T10 selesai postprocess -> status Menyelesaikan",
+  check("T11 selesai postprocess -> status Menyelesaikan",
         !$("barFileFill").classList.contains("indeterminate"));
-
-  // ---- T11 Jeda & summary & worker_done ----
-  push(["pause_state", true]);
-  check("T11 tombol Jeda jadi Lanjut", $("btnPause").textContent.includes("Lanjut"));
-  push(["pause_state", false]);
-  check("T11 kembali ke Jeda", $("btnPause").textContent.includes("Jeda"));
+  push(["file_reset"]);
+  check("T11 file_reset -> bar File kosong",
+        parseFloat($("barFileFill").style.width) === 0 &&
+        $("lblFile").textContent === "—");
   push(["summary", "✅ Selesai uji", false]);
   check("T11 summary -> status", $("statusText").textContent === "✅ Selesai uji",
         JSON.stringify($("statusText").textContent));
-  const lastToast = $("toastWrap").lastElementChild;
+  let lastToast = $("toastWrap").lastElementChild;
   check("T11 summary -> toast terakhir berisi teks",
         lastToast && lastToast.textContent.includes("✅ Selesai uji"),
         lastToast && lastToast.textContent);
@@ -234,7 +282,7 @@ const BOOT = {
   for (let i = 0; i < 600; i++) push(["log", `baris ${i}`]);
   check("T12 log dibatasi 500 baris", $("logBox").childElementCount === 500);
 
-  // ---- T13 Riwayat gagal: render, retry terpilih & semua ----
+  // ---- T13 Riwayat gagal: render, retry terpilih & semua & bersihkan ----
   push(["failed_refresh", [
     { title: "Gagal A", url: "https://youtu.be/a1", playlist: "", kind: "single" },
     { title: "Gagal B", url: "https://youtu.be/a2", playlist: "PL", kind: "playlist" },
@@ -242,53 +290,86 @@ const BOOT = {
   check("T13 2 baris gagal + badge",
         $("failedList").querySelectorAll(".item-row").length === 2 &&
         $("badgeFailed").textContent === "2" && !$("badgeFailed").hidden);
-  const cbA = $("failedList").querySelectorAll(".item-check")[0];
-  click(cbA); // jsdom: click pada checkbox = toggle
+  click($("failedList").querySelectorAll(".item-check")[0]);
   click($("btnFailRetrySel"));
   check("T13 retry terpilih -> retry_failed([urlA])",
         lastCall("retry_failed") &&
         JSON.stringify(lastCall("retry_failed")[1]) === '["https://youtu.be/a1"]');
   click($("btnFailRetryAll"));
-  check("T13 retry semua -> 2 url",
-        lastCall("retry_failed")[1].length === 2);
+  check("T13 retry semua -> 2 url", lastCall("retry_failed")[1].length === 2);
+  click($("btnFailReload"));
+  check("T13 muat ulang -> refresh_failed", lastCall("refresh_failed") !== null);
+  click($("btnFailClear"));
+  check("T13 bersihkan riwayat gagal -> clear_failed_history",
+        lastCall("clear_failed_history") !== null);
 
-  // ---- T14 Riwayat unduhan: render & aksi ----
+  // ---- T14 Riwayat unduhan: SEMUA aksi ----
   push(["history_refresh", [
     { title: "Riwayat 1", url: "https://youtu.be/h1", path: "downloads\\x.mp4",
-      kind: "single", fmt: BOOT.resolutions[2].fmt, time: "2026-11-22 10:00:00" },
+      kind: "single", fmt: RES[2].fmt, time: "2026-11-22 10:00:00" },
+    { title: "Riwayat 2", url: "https://youtu.be/h2", path: "downloads\\y.mp4",
+      kind: "single", fmt: RES[2].fmt, time: "2026-11-22 11:00:00" },
   ]]);
-  check("T14 1 baris riwayat + badge",
-        $("historyList").querySelectorAll(".item-row").length === 1);
-  click($("historyList").querySelector(".item-check"));
+  check("T14 2 baris riwayat + badge",
+        $("historyList").querySelectorAll(".item-row").length === 2 &&
+        $("badgeHistory").textContent === "2");
+  const histChecks = $("historyList").querySelectorAll(".item-check");
+  click(histChecks[0]);
+  check("T14 1 entri -> buka file/folder aktif",
+        !$("btnHistOpenFile").disabled && !$("btnHistOpenFolder").disabled);
+  click(histChecks[1]);
+  check("T14 2 entri -> buka file/folder NONAKTIF (untuk SATU entri)",
+        $("btnHistOpenFile").disabled && $("btnHistOpenFolder").disabled);
+  click(histChecks[0]); // lepas entri pertama — sisa tepat 1 (h2)
   click($("btnHistCopyLink"));
   check("T14 salin link -> copy_to_clipboard([url])",
         lastCall("copy_to_clipboard") &&
-        JSON.stringify(lastCall("copy_to_clipboard")[1]) === '["https://youtu.be/h1"]');
+        JSON.stringify(lastCall("copy_to_clipboard")[1]) === '["https://youtu.be/h2"]');
   click($("btnHistOpenFile"));
   check("T14 buka file -> open_history_file(url)",
         lastCall("open_history_file") &&
-        lastCall("open_history_file")[1] === "https://youtu.be/h1");
+        lastCall("open_history_file")[1] === "https://youtu.be/h2");
+  click($("btnHistOpenFolder"));
+  check("T14 buka folder -> open_history_folder(url)",
+        lastCall("open_history_folder") &&
+        lastCall("open_history_folder")[1] === "https://youtu.be/h2");
   click($("btnHistToQueue"));
   check("T14 riwayat -> queue", lastCall("history_to_queue") !== null);
+  click($("btnHistReload"));
+  check("T14 muat ulang -> refresh_history", lastCall("refresh_history") !== null);
+  click($("btnHistClear"));
+  check("T14 bersihkan riwayat sukses -> clear_history_success",
+        lastCall("clear_history_success") !== null);
 
-  // ---- T15 Modal pilih format (unduh ulang) ----
+  // ---- T15 Modal pilih format (unduh ulang) — jawab & batal ----
   click($("btnHistRedownload"));
   check("T15 modal format terbuka", $("modalOverlay").hidden === false);
   click(document.querySelector('#fcSeg [data-fmt="audio"]'));
   check("T15 pilih audio -> panel video sembunyi",
         $("fcVideo").hidden === true && $("fcAudio").hidden === false);
   $("fcCodec").value = "FLAC";
-  $("fcCodec").dispatchEvent(new window.Event("change", { bubbles: true }));
+  change($("fcCodec"));
   check("T15 FLAC -> kualitas nonaktif", $("fcQual").disabled === true);
   $("fcCodec").value = "MP3";
-  $("fcCodec").dispatchEvent(new window.Event("change", { bubbles: true }));
+  change($("fcCodec"));
   click(document.querySelector('#modalBox [data-act="ok"]'));
-  const redl = lastCall("redownload");
+  let redl = lastCall("redownload");
   check("T15 OK -> redownload(urls, choice audio)",
-        redl && redl[1][0] === "https://youtu.be/h1" &&
+        redl && redl[1][0] === "https://youtu.be/h2" &&
         redl[2].fmtKind === "audio" && redl[2].codec === "MP3", redl && redl[2]);
+  click($("btnHistRedownload"));
+  click(document.querySelector('#fcSeg [data-fmt="video"]'));
+  $("fcRes").value = "1080p";
+  click(document.querySelector('#modalBox [data-act="ok"]'));
+  redl = lastCall("redownload");
+  check("T15 OK video -> redownload dengan resolusi",
+        redl && redl[2].fmtKind === "video" && redl[2].resolution === "1080p");
+  click($("btnHistRedownload"));
+  click(document.querySelector('#modalBox [data-act="cancel"]'));
+  check("T15 batal modal format -> redownload TIDAK dipanggil lagi",
+        lastCall("redownload") && lastCall("redownload")[2].resolution === "1080p");
 
-  // ---- T16 Modal worker: konfirmasi & rentang playlist ----
+  // ---- T16 Modal worker: konfirmasi & rentang playlist (jawab & batal) ----
   push(["modal", { id: 7, kind: "confirm", title: "Konfirmasi", message: "Lanjut?" }]);
   check("T16 modal confirm tampil", $("modalOverlay").hidden === false);
   click(document.querySelector('#modalBox [data-act="ok"]'));
@@ -296,21 +377,39 @@ const BOOT = {
         lastCall("answer_modal") && lastCall("answer_modal")[1] === 7 &&
         lastCall("answer_modal")[2] === true);
   push(["modal", { id: 9, kind: "playlist_range", total: 12, message: "12 video" }]);
-  const inp = $("rangeInput");
+  let inp = $("rangeInput");
   check("T16 modal rentang punya input", inp !== null);
   inp.value = "5-10";
   inp.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
   check("T16 Enter rentang -> answer_modal(9, '5-10')",
         lastCall("answer_modal") && lastCall("answer_modal")[1] === 9 &&
         lastCall("answer_modal")[2] === "5-10");
+  push(["modal", { id: 10, kind: "playlist_range", total: 12, message: "12 video" }]);
+  click(document.querySelector('#modalBox [data-act="cancel"]'));
+  check("T16 batal rentang -> answer_modal(10, null)",
+        lastCall("answer_modal") && lastCall("answer_modal")[1] === 10 &&
+        lastCall("answer_modal")[2] === null);
 
-  // ---- T17 Modal keluar saat busy ----
+  // ---- T17 Modal info/warn (non-blocking) & keluar saat busy ----
+  push(["modal_info", "Info", "Ini info"]);
+  check("T17 modal info tampil", $("modalOverlay").hidden === false);
+  click(document.querySelector('#modalBox [data-act="ok"]'));
+  check("T17 OK info -> modal tertutup", $("modalOverlay").hidden === true);
+  push(["modal_warn", "Peringatan", "Ini peringatan"]);
+  check("T17 modal warn tampil dgn ikon ⚠",
+        $("modalBox").textContent.includes("⚠") &&
+        $("modalBox").textContent.includes("Ini peringatan"));
+  click(document.querySelector('#modalBox [data-act="ok"]'));
   push(["exit_confirm"]);
   click(document.querySelector('#modalBox [data-act="ok"]'));
   check("T17 keluar -> confirm_exit(true)", lastCall("confirm_exit") &&
         lastCall("confirm_exit")[1] === true);
+  push(["exit_confirm"]);
+  click(document.querySelector('#modalBox [data-act="cancel"]'));
+  check("T17 batal keluar -> confirm_exit(false)",
+        lastCall("confirm_exit") && lastCall("confirm_exit")[1] === false);
 
-  // ---- T18 Queue: render, run, hapus ----
+  // ---- T18 Queue: render, run, hapus, kosongkan ----
   push(["queue_refresh", [
     { url: "https://youtu.be/q1", label: "Video (720p)" },
     { url: "https://youtu.be/q2", label: "Audio (MP3)" },
@@ -318,7 +417,7 @@ const BOOT = {
   check("T18 badge & tombol run",
         $("badgeQueue").textContent === "2" &&
         $("btnQueueRun").textContent.includes("(2)") &&
-        !$("btnQueueRun").disabled);
+        !$("btnQueueRun").disabled && !$("btnQueueClear").disabled);
   click($("btnQueueRun"));
   check("T18 run -> run_queue('5')", lastCall("run_queue") &&
         lastCall("run_queue")[1] === "5");
@@ -328,8 +427,14 @@ const BOOT = {
         lastCall("remove_from_queue")[1] === "https://youtu.be/q1");
   push(["queue_added", "x"]);
   check("T18 queue_added -> kolom URL kosong", $("urlInput").value === "");
+  click($("btnQueueClear"));
+  check("T18 kosongkan -> clear_queue", lastCall("clear_queue") !== null);
+  push(["queue_refresh", []]);
+  check("T18 queue kosong -> run & clear nonaktif",
+        $("btnQueueRun").disabled && $("btnQueueClear").disabled &&
+        $("badgeQueue").hidden === true);
 
-  // ---- T19 Chips & paste clipboard ----
+  // ---- T19 Chips & clipboard paste & auto-paste ----
   push(["status_refresh", { ytdlpVersion: "2026.12.01", ffmpegOk: false }]);
   check("T19 chip ffmpeg warn", $("chipFfmpeg").className.includes("warn"));
   stubClipboard = "https://youtu.be/paste1";
@@ -342,24 +447,101 @@ const BOOT = {
   await wait(30);
   check("T19 auto-paste saat fokus (URL kosong)",
         $("urlInput").value === "https://youtu.be/paste1");
+  $("urlInput").value = "";
+  S_LAST: window.dispatchEvent(new window.Event("focus"));
+  await wait(30);
+  check("T19 auto-paste tidak isi ulang URL yang sama (anti spam)",
+        $("urlInput").value === "");
 
-  // ---- T20 Settings debounce ----
+  // ---- T20 Settings: SEMUA kontrol tersimpan (debounce) ----
   $("resSelect").value = "1080p";
-  $("resSelect").dispatchEvent(new window.Event("change", { bubbles: true }));
+  change($("resSelect"));
+  $("codecSelect").value = "M4A (AAC)";
+  change($("codecSelect"));
+  $("aqualitySelect").value = "320 kbps (terbaik)";
+  change($("aqualitySelect"));
+  $("volSelect").value = "Normalisasi (Loudnorm)";
+  change($("volSelect"));
+  $("chanSelect").value = "Mono";
+  change($("chanSelect"));
+  $("alangSelect").value = "en — Dubbed";
+  change($("alangSelect"));
+  $("cookiesSelect").value = "Edge";
+  change($("cookiesSelect"));
+  $("delaySelect").value = "30";
+  change($("delaySelect"));
+  $("tagsCheck").checked = true;
+  change($("tagsCheck"));
   await wait(450);
   const sv = lastCall("save_settings");
-  check("T20 ubah resolusi -> save_settings (debounced)",
-        sv && sv[1].resolution === "1080p", sv && sv[1]);
+  check("T20 SEMUA kontrol tersimpan di save_settings",
+        sv && sv[1].resolution === "1080p" && sv[1].audio_codec === "M4A (AAC)" &&
+        sv[1].audio_quality === "320 kbps (terbaik)" &&
+        sv[1].volume === "Normalisasi (Loudnorm)" && sv[1].channels === "Mono" &&
+        sv[1].audio_tags === true && sv[1].queue_delay === "30" &&
+        sv[1].cookies === "Edge", sv && sv[1]);
+  $("ipv4Select").value = "Otomatis (IPv4/IPv6)";
+  change($("ipv4Select"));
+  check("T20 ganti jaringan -> apply_ipv4_mode(false)",
+        lastCall("apply_ipv4_mode") && lastCall("apply_ipv4_mode")[1] === false);
+  await wait(450);
+  check("T20 force_ipv4 false tersimpan",
+        lastCall("save_settings")[1].force_ipv4 === false);
   $("codecSelect").value = "FLAC (lossless)";
-  $("codecSelect").dispatchEvent(new window.Event("change", { bubbles: true }));
+  change($("codecSelect"));
   check("T20 lossless -> kualitas nonaktif", $("aqualitySelect").disabled === true);
   $("codecSelect").value = "MP3";
-  $("codecSelect").dispatchEvent(new window.Event("change", { bubbles: true }));
+  change($("codecSelect"));
   check("T20 MP3 -> kualitas aktif lagi", $("aqualitySelect").disabled === false);
 
-  // ---- T21 Bersihkan tampilan ----
+  // ---- T21 Bootstrap dengan settings tersimpan diterapkan ke UI ----
+  push(["boot", {
+    ...BOOT_BASE,
+    settings: {
+      resolution: "1080p", fmt: "audio", audio_codec: "Opus",
+      audio_quality: "320 kbps (terbaik)", volume: "Normalisasi (Loudnorm)",
+      channels: "Mono", audio_tags: true, queue_delay: "20", cookies: "Edge",
+      force_ipv4: false,
+    },
+    status: { ytdlpVersion: null, ffmpegOk: false },
+  }]);
+  check("T21 settings diterapkan: resolusi/codec/kualitas/volume/channel/delay/cookies",
+        $("resSelect").value === "1080p" && $("codecSelect").value === "Opus" &&
+        $("aqualitySelect").value === "320 kbps (terbaik)" &&
+        $("volSelect").value === "Normalisasi (Loudnorm)" &&
+        $("chanSelect").value === "Mono" && $("delaySelect").value === "20" &&
+        $("cookiesSelect").value === "Edge");
+  check("T21 fmt audio tersimpan -> opsi audio tampil & resolusi nonaktif",
+        $("audioOpts").hidden === false && $("resSelect").disabled === true);
+  check("T21 audio_tags diterapkan", $("tagsCheck").checked === true);
+  check("T21 force_ipv4 false -> jaringan otomatis + apply_ipv4_mode(false)",
+        $("ipv4Select").value === "Otomatis (IPv4/IPv6)" &&
+        lastCall("apply_ipv4_mode") && lastCall("apply_ipv4_mode")[1] === false);
+  check("T21 chip yt-dlp belum ada (merah)",
+        $("chipYtdlp").className.includes("bad"));
+  click(document.querySelector('#fmtSeg [data-fmt="video"]')); // reset ke video
+
+  // ---- T22 Tombol alat (sidebar) ----
+  click($("btnSetup"));
+  check("T22 Install Prasyarat -> setup()", lastCall("setup") !== null);
+  click($("btnUpdate"));
+  check("T22 Update yt-dlp -> update_ytdlp()", lastCall("update_ytdlp") !== null);
+  click($("btnOpenFolder"));
+  check("T22 Buka Folder -> open_downloads()", lastCall("open_downloads") !== null);
+  click($("btnUninstall"));
+  check("T22 Uninstall -> uninstall()", lastCall("uninstall") !== null);
+
+  // ---- T23 Toast: maksimal 4 + kelas error ----
+  for (let i = 0; i < 6; i++) push(["summary", `toast ${i}`, false]);
+  check("T23 toast maksimal 4", $("toastWrap").childElementCount === 4,
+        $("toastWrap").childElementCount);
+  push(["summary", "toast gagal", true]);
+  check("T23 toast error berkelas err",
+        $("toastWrap").lastElementChild.className.includes("err"));
+
+  // ---- T24 Bersihkan tampilan ----
   click($("btnClearScreen"));
-  check("T21 bersihkan -> log 1 baris & status Siap & URL kosong",
+  check("T24 bersihkan -> log 1 baris & status Siap & URL kosong",
         $("logBox").childElementCount === 1 &&
         $("statusText").textContent === "Siap." && $("urlInput").value === "");
 

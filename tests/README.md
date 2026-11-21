@@ -1,23 +1,49 @@
 # Tests
 
-## Test backend — `test_backend_smoke.py` (Python)
+Pengujian fungsional murni berbasis log (tanpa screenshot, tanpa interaksi
+layar nyata) — sesuai aturan pengujian. **212 assertion** total.
 
-Menjalankan `yt_gui.py` headless (mock window): kontrak event bus → JS,
-callback progres + cancel (`UserCancel`), notifikasi native, settings,
-queue, modal bridge antar-thread, pause kooperatif, dan **life-cycle busy
-worker** (bug v3.0: `self.busy` tidak pernah lepas setelah worker pertama).
+## Test backend — `test_backend_smoke.py` (Python, 97 assertion)
+
+Menjalankan `yt_gui.py` headless (mock window): semua method API (`api_*`,
+`refresh_*`), semua worker (`_worker_*`), QueueWriter, poller buffer,
+window closing, clipboard, life-cycle busy worker, anti-bot, pause
+kooperatif, modal bridge antar-thread, dan callback progres + `UserCancel`.
+
+Fungsi jaringan (`fetch_video_info`, `fetch_playlist_info`, `download_video`,
+`setup_prereqs`, dll) dan file runtime (history/failed/manifest/log/settings)
+di-patch ke stub/temp — **tidak menyentuh data asli & tanpa akses network**.
+Perilaku yang diuji nyata: event bus batch, modal bridge, threading,
+life-cycle worker, cabang sukses/gagal/cancel di semua worker.
 
 ```bash
-python tests/test_backend_smoke.py     # 22 assertion
+python tests/test_backend_smoke.py
 ```
 
-## Test fungsional UI — `ui_functional.test.js`
+Cakupan per section: 1-2 event bus + queue snapshot · 3 progres+cancel ·
+4 notifikasi native · 5 settings · 6-7 queue+modal bridge · 8 bootstrap ·
+9 pause · 10-11 life-cycle busy/crash · 12 progress_reset · 13 QueueWriter ·
+14 buffer JS-ready · 15-19 helper validasi/mapping · 20 pause_toggle ·
+21 cancel · 22 check_info (video/playlist/invalid) · 23 start_download single
+(sukses/gagal/cancel) · 24 playlist (rentang modal/batal) · 25 konfirmasi
+install · 26 setup · 27 update (2 cabang) · 28 uninstall (3 cabang) ·
+29 retry (kosong/sukses/gagal) · 30 bersih riwayat gagal (3 cabang) ·
+31 bersih riwayat sukses (3 cabang) · 32 redownload (kosong/sukses/
+batal) · 33 riwayat→queue duplikat · 34 clipboard (4 cabang) · 35 buka
+file/folder (5 cabang) · 36 queue duplikat/hapus/kosongkan (5 cabang) ·
+37 run queue (kosong/worker multi-item) · 38 keluar & closing (4 cabang) ·
+39 anti-bot (cancel/jeda nyata ≥5 dtk) · 40 on_ready refresh.
 
-Menjalankan `ui/index.html` + `ui/app.js` dalam DOM headless (jsdom):
-klik tombol/segmen dan input disimulasikan via event DOM asli, backend
-`pywebview.api` di-stub lalu assert dipanggil dengan payload benar.
-**Tanpa screenshot, tanpa window, murni log PASS/FAIL** — sesuai aturan
-pengujian (pengujian visual tetap milik user).
+## Test fungsional UI — `ui_functional.test.js` (jsdom, 115 assertion)
+
+Menjalankan `ui/index.html` + `ui/app.js` dalam DOM headless: klik tombol &
+input via event DOM asli, backend `pywebview.api` di-stub lalu assert
+dipanggil dengan payload benar.
+
+Cakupan: **SEMUA 25 tombol** + nav 5 halaman + 2 segmen format/cakupan +
+seluruh 31 handler event JS + settings semua kontrol + clipboard/toast/
+modal/log-trim/badge/busy-state. Grup T0-T24 (detail di file).
+Perlu event `boot` dikirim manual di T0 (backend di-stub).
 
 ### Menjalankan
 
@@ -34,23 +60,6 @@ Lalu dari root repo:
 NODE_PATH="$TEMP/ytgui-uitest-deps/node_modules" node tests/ui_functional.test.js
 ```
 
-Exit code `0` = semua lulus. Cakupan (68 assertion, ~21 grup) — grup T0
-membutuhkan event `boot` dikirim manual karena backend di-stub:
-
-| Grup | Apa yang diuji |
-|---|---|
-| T0 | Bootstrap: dropdown terisi, chip status, apply_ipv4_mode |
-| T1 | Navigasi sidebar show/hide halaman |
-| T2–T3 | Klik segmen Format (Video/Audio) & Cakupan + opsi yang mengikuti |
-| T4–T6 | Cek Info (klik & Enter), payload start_download/add_to_queue |
-| T7 | Info video → dropdown bahasa track audio |
-| T8–T11 | Progres realtime (bar/label/ETA), busy state, fase ffmpeg, jeda, summary, worker_done |
-| T12 | Log trim 500 baris |
-| T13–T14 | Riwayat gagal & sukses: render, retry, salin link, buka file, ke queue |
-| T15 | Modal pilih format unduh ulang (FLAC menonaktifkan kualitas) |
-| T16–T17 | Modal worker (konfirmasi, rentang playlist), modal keluar saat busy |
-| T18 | Queue: render, run, hapus item, kosongkan URL |
-| T19 | Chip status, clipboard paste, auto-paste saat fokus |
-| T20–T21 | Settings debounce, lossless toggle, bersihkan tampilan |
-
-Test baru ditambahkan dengan pola `check("Txx deskripsi", kondisi, extra)`.
+Exit code `0` = semua lulus. Test baru ditambahkan dengan pola
+`check("Txx deskripsi", kondisi, extra)` (JS) atau
+`check("N deskripsi", kondisi, extra)` (Python).

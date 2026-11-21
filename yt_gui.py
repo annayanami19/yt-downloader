@@ -328,10 +328,16 @@ class App:
         """Kirim batch event ke JS via SATU panggilan evaluate_js (hemat).
 
         Sekalian hook notifikasi native (summary) & snapshot queue
-        (queue_advance) — replikasi perilaku handler legacy.
+        (queue_advance). Event saat JS belum siap (halaman belum loaded)
+        dibuffer di sini — guard di SATU tempat, walau event datang dari
+        jalur mana pun (poller maupun langsung).
         """
         if self.window is None or not events:
             return
+        with self._buffer_lock:
+            if not self._js_ready:
+                self._buffer.extend(events)
+                return
         for ev in events:
             kind = ev[0] if ev else ""
             if kind == "summary":
@@ -380,8 +386,7 @@ class App:
     def poller(self) -> None:
         """Ambil event dari queue & batch ke JS tiap REFRESH_S.
 
-        Event yang datang sebelum JS siap (halaman belum loaded) dibuffer
-        lalu d flushing saat api.on_ready() — log awal tidak hilang.
+        Buffering saat JS belum siap ditangani _flush_to_js (guard tunggal).
         """
         while True:
             time.sleep(REFRESH_S)
@@ -391,13 +396,8 @@ class App:
                     events.append(self.q.get_nowait())
             except queue.Empty:
                 pass
-            if not events:
-                continue
-            with self._buffer_lock:
-                if not self._js_ready:
-                    self._buffer.extend(events)
-                    continue
-            self._flush_to_js(events)
+            if events:
+                self._flush_to_js(events)
 
     def on_ready(self) -> None:
         """Dipanggil dari JS setelah pywebviewready: flush buffer + bootstrap."""

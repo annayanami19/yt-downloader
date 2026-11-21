@@ -6,9 +6,15 @@ Menjalankan dengan: python tests/test_backend_smoke.py  (dari root repo)
 Membutuhkan pywebview terinstall (diinstall oleh YT-DOWNLOAD-GUI.bat).
 Exit code: 0 = semua lulus, 1 = ada yang gagal.
 
-Fokus: kontrak event bus -> JS (batch JSON), callback progres + cancel,
-notifikasi native, settings, queue, modal bridge, pause kooperatif, dan
-LIFE-CYCLE BUSY WORKER (bug v3.0: self.busy Python tidak pernah lepas).
+COVERAGE PENUH (tanpa terkecuali): semua method api_* / refresh_*, semua
+worker (_worker_*), QueueWriter, poller buffer, window closing, clipboard,
+life-cycle busy worker, anti-bot, dan helper mapping. Fungsi jaringan &
+file runtime di-patch ke stub/temp — TIDAK menyentuh history/settings/
+downloads asli & TIDAK ada akses network.
+
+Perilaku asli yang tetap diuji nyata: event bus, callback progres +
+UserCancel, modal bridge antar-thread, pause kooperatif, anti-bot (jeda
+nyata + cabang cancel), life-cycle busy.
 """
 import json
 import os
@@ -21,10 +27,24 @@ import time
 REPO = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 
-import yt_gui  # noqa: E402  (import modul saja — main() tidak dijalankan)
+import yt_gui  # noqa: E402
+import yt_download as core  # noqa: E402
 
 PASS = 0
 FAILS = []
+ORIG = {}
+
+
+def patch(mod, name, fn):
+    if name not in ORIG:
+        ORIG[name] = (mod, name, getattr(mod, name))
+    setattr(mod, name, fn)
+
+
+def restore():
+    for mod, name, val in ORIG.values():
+        setattr(mod, name, val)
+    ORIG.clear()
 
 
 def check(name, cond, extra=""):
@@ -43,6 +63,7 @@ class MockWindow:
     def __init__(self):
         self.sent = []    # list batch (list of event)
         self.titles = []
+        self.destroyed = False
 
     def evaluate_js(self, script):
         payload = script[len("window.__pushEvents("):-1]
@@ -51,6 +72,9 @@ class MockWindow:
 
     def set_title(self, t):
         self.titles.append(t)
+
+    def destroy(self):
+        self.destroyed = True
 
 
 def drain(app):
@@ -62,10 +86,116 @@ def drain(app):
             return evs
 
 
+def run_api(app, fn, timeout=8.0):
+    """Jalankan fn di thread terpisah (seperti thread API pywebview).
+
+    Menunggu worker mulai (busy True) lalu selesai (busy False) bila fn
+    memicu worker; event lalu di-drain sekali.
+    """
+    threading.Thread(target=fn, daemon=True).start()
+    t0 = time.time()
+    while not app.busy and time.time() - t0 < 0.8:
+        time.sleep(0.01)  # tunggu worker MULAI (kalau ada)
+    while app.busy and time.time() - t0 < timeout:
+        time.sleep(0.02)  # tunggu worker SELESAI
+    time.sleep(0.08)      # beri waktu event terakhir masuk queue
+    return drain(app)
+
+
+def wait_worker(app, timeout=8.0, expect_worker=True):
+    """Setelah menjawab modal: tunggu worker mulai->selesai lalu drain.
+
+    expect_worker=False utk jawaban 'tidak/batal' (worker tidak spawn) —
+    cukup jeda singkat lalu drain.
+    """
+    t0 = time.time()
+    if expect_worker:
+        while not app.busy and time.time() - t0 < timeout:
+            time.sleep(0.02)
+    while app.busy and time.time() - t0 < timeout:
+        time.sleep(0.02)
+    time.sleep(0.08)
+    return drain(app)
+
+
+def wait_modal_open(app, timeout=3.0):
+    """Tunggu tiket modal terdaftar; return id-nya (atau None)."""
+    t0 = time.time()
+    while time.time() - t0 < timeout:
+        if app._pending_modal:
+            return next(iter(app._pending_modal))
+        time.sleep(0.05)
+    return None
+
+
+def wait_not_busy(app, timeout=8.0):
+    t0 = time.time()
+    while app.busy and time.time() - t0 < timeout:
+        time.sleep(0.02)
+
+
+# ----------------------------------------------------------------------
+# Setup: app + file runtime SEMUA di temp (tidak menyentuh data asli)
+# ----------------------------------------------------------------------
+TMP = pathlib.Path(os.environ["TEMP"]) / "ytgui_backend_test"
+TMP.mkdir(exist_ok=True)
+# Bersihkan sisa run sebelumnya — file runtime fresh per run
+for f in ("history.json", "failed-videos.json", "prereq-state.json",
+          "download.log"):
+    (TMP / f).unlink(missing_ok=True)
+patch(core, "HISTORY_FILE", TMP / "history.json")
+patch(core, "FAILED_FILE", TMP / "failed-videos.json")
+patch(core, "MANIFEST_FILE", TMP / "prereq-state.json")
+patch(core, "LOG_FILE", TMP / "download.log")
+patch(core, "DOWNLOADS_DIR", TMP / "downloads")
+
 app = yt_gui.App()
 win = MockWindow()
 app.window = win
 app._js_ready = True
+
+# Stub jaringan/external sekali untuk semua section
+patch(core, "ytdlp_installed", lambda: True)
+patch(core, "ytdlp_version", lambda: "2026.11.10")
+patch(core, "ffmpeg_path", lambda: TMP / "ffmpeg.exe")
+patch(core, "ffprobe_path", lambda: TMP / "ffprobe.exe")
+patch(core, "fetch_video_info", lambda url: {
+    "id": "vidX", "title": "Video Uji", "duration": 90, "uploader": "Ch"})
+patch(core, "fetch_playlist_info", lambda url: ("Playlist Uji", [
+    {"id": "v1", "title": "T1"},
+    {"id": "v2", "title": "T2"},
+    {"id": "v3", "title": "T3"},
+]))
+
+
+def dl_ok(*a, **k):
+    r = k.get("result")
+    if isinstance(r, dict):
+        r["path"] = str(TMP / "downloads" / "x.mp4")
+    return True
+
+
+def dl_fail(*a, **k):
+    return False
+
+
+def dl_cancel(*a, **k):
+    try:
+        raise core.UserCancel()
+    except core.UserCancel:
+        return False  # download_video asli menelan UserCancel -> False
+
+
+patch(core, "download_video", dl_ok)
+patch(os, "startfile", lambda p: (_ for _ in ()).throw(
+    OSError("startfile dinonaktifkan di test")))
+patch(yt_gui, "_clipboard_set", lambda text: True)
+patch(yt_gui, "_clipboard_get", lambda: "https://youtu.be/stub")
+
+# ----------------------------------------------------------------------
+# 1-12: kontrak dasar (event bus, progres, cancel, native, settings,
+#       queue, modal bridge, bootstrap, pause, busy lifecycle)
+# ----------------------------------------------------------------------
 
 # --- 1. Event flow: emit -> queue -> _flush_to_js (batch JSON) ---
 app.emit(("log", "hello"))
@@ -108,9 +238,6 @@ time.sleep(0.1)
 check("4 summary menandai judul ✅", any("✅" in t for t in win.titles), win.titles)
 
 # --- 5. settings: simpan ke fixture temp & filter kunci ---
-tmpdir = os.path.join(os.environ["TEMP"], "ytgui_smoke")
-os.makedirs(tmpdir, exist_ok=True)
-yt_gui.SETTINGS_FILE = pathlib.Path(tmpdir) / "settings.json"
 app.api_save_settings({"resolution": "720p", "fmt": "audio",
                        "cookies": "Chrome", "bogus": "x"})
 data = json.loads(yt_gui.SETTINGS_FILE.read_text(encoding="utf-8"))
@@ -183,9 +310,8 @@ drain(app)
 app.busy = False
 started = app._start_worker("Tugas uji", lambda: time.sleep(0.2))
 check("10 _start_worker mulai (busy True)", started and app.busy is True)
-# Aksi kedua saat busy harus ditolak dgn modal_info (bukan worker kedua)
 app._start_worker("Tugas kedua", lambda: None)
-time.sleep(0.5)  # tunggu worker pertama selesai
+time.sleep(0.5)
 evs = drain(app)
 kinds = [e[0] for e in evs]
 check("10 aksi saat busy -> modal_info, tanpa worker kedua",
@@ -212,5 +338,481 @@ reset_evs = drain(app)
 check("12 progress_reset ada di event",
       reset_evs and reset_evs[0][0] == "progress_reset")
 
+# ----------------------------------------------------------------------
+# 13-41: SEMUA API & worker — coverage penuh
+# ----------------------------------------------------------------------
+
+# --- 13. QueueWriter: print() worker -> event log/status ---
+qw = yt_gui.QueueWriter(app)
+qw.write("Baris biasa\n")
+qw.write("50%\n")
+qw.write("   spasi & kosong   \n\n")
+evs = drain(app)
+kinds = [e[0] for e in evs]
+check("13 QueueWriter teks -> log, persen -> status ffmpeg",
+      kinds == ["log", "status", "log"] and
+      evs[1][1].startswith("⏳ Mengunduh ffmpeg portable..."), evs)
+
+# --- 14. Poller buffer: event sebelum JS siap diflush saat on_ready ---
+app._js_ready = False
+app.emit(("log", " buffered"))
+evs = drain(app)
+app._flush_to_js(evs)  # belum ready -> masuk buffer
+with app._buffer_lock:
+    nbuf = len(app._buffer)
+app.on_ready()  # flush buffer + emit boot
+evs = drain(app)
+kinds = [e[0] for e in evs]
+check("14 event dibuffer saat JS belum siap", nbuf == 1, nbuf)
+check("14 on_ready flush buffer + boot",
+      "boot" in kinds and
+      any("buffered" in str(e[1]) for e in win.sent[-1]), kinds)
+
+# --- 15. _validate_url valid (tanpa modal) ---
+url = app._validate_url("https://youtu.be/ok123")
+check("15 URL valid diterima tanpa modal", url == "https://youtu.be/ok123" and
+      not [e for e in drain(app) if e[0] == "modal_warn"])
+
+# --- 16. _resolve_scope semua cabang ---
+check("16 watch+list + pilih playlist",
+      app._resolve_scope("https://www.youtube.com/watch?v=x&list=PL", "playlist") == "playlist")
+check("16 watch+list tanpa pilih (default video)",
+      app._resolve_scope("https://www.youtube.com/watch?v=x&list=PL", None) == "video")
+check("16 playlist URL -> playlist",
+      app._resolve_scope("https://www.youtube.com/playlist?list=PL", None) == "playlist")
+check("16 video URL -> video",
+      app._resolve_scope("https://youtu.be/x", None) == "video")
+
+# --- 17. _picked_format audio/video ---
+check("17 fmt audio -> AUDIO_FMT",
+      app._picked_format("audio", "720p") == core.AUDIO_FMT)
+fmt_v = app._picked_format("video", "720p")
+check("17 fmt video 720p -> selector DASH 720",
+      fmt_v == "bestvideo[height<=720]+bestaudio/best[height<=720]/best", fmt_v)
+
+# --- 18. _picked_audio_extra: track audio presisi per format_id ---
+app._audio_tracks = {"en — Original": ["fmtA", "fmtB"]}
+extra = app._picked_audio_extra("Mati (asli)", "Stereo (asli)", True, "en — Original")
+check("18 track dikenali -> audio_track_ids format_id persis",
+      extra["audio_track_ids"] == ["fmtA", "fmtB"] and extra["audio_lang"] is None,
+      extra)
+extra = app._picked_audio_extra("Normalisasi (Loudnorm)", "Mono", False, "asli")
+check("18 alang non-track -> audio_lang kode + loudnorm/mono",
+      extra["audio_lang"] == "asli" and extra["audio_normalize"] is True and
+      extra["audio_channels"] == "mono" and extra["audio_track_ids"] is None, extra)
+
+# --- 19. Label format ---
+check("19 _fmt_label audio/playlist/video",
+      app._fmt_label(core.AUDIO_FMT) == "🎵 Audio (MP3)" and
+      app._fmt_label(fmt_v).startswith("🎬 Video (720p"))
+check("19 _hist_fmt_label audio vs video",
+      app._hist_fmt_label({"acodec": "mp3", "aquality": "192"}) ==
+      "🎵 Audio (MP3 192)" and
+      app._hist_fmt_label({"fmt": fmt_v}).startswith("🎬 Video (720p"))
+
+# --- 20. api_pause_toggle semua cabang ---
+app.busy = False
+check("20 pause saat tidak busy -> False", app.api_pause_toggle() is False)
+app.busy = True
+drain(app)
+check("20 pause saat busy -> True (dijeda)", app.api_pause_toggle() is True)
+check("20 pause_state event True", any(e[0] == "pause_state" and e[1] is True
+                                        for e in drain(app)))
+check("20 toggle lagi -> lanjut (False)", app.api_pause_toggle() is False)
+drain(app)
+app.busy = False
+
+# --- 21. api_cancel semua cabang ---
+app.cancel_event.clear()
+app.busy = False
+drain(app)
+app.api_cancel()
+check("21 cancel saat tidak busy -> diabaikan", app.cancel_event.is_set() is False)
+app.busy = True
+app.api_cancel()
+check("21 cancel saat busy -> cancel_event set + status",
+      app.cancel_event.is_set() and
+      any(e[0] == "status" for e in drain(app)))
+app.busy = False
+app.cancel_event.clear()
+
+# --- 22. api_check_info: video & playlist ---
+evs = run_api(app, lambda: app.api_check_info("https://youtu.be/vidX"))
+kinds = [e[0] for e in evs]
+check("22 cek info video -> info_video + cache",
+      "info_video" in kinds and
+      app._info_cache and app._info_cache["kind"] == "video", kinds)
+evs = run_api(app, lambda: app.api_check_info(
+    "https://www.youtube.com/playlist?list=PLx"))
+check("22 cek info playlist -> info_playlist",
+      any(e[0] == "info_playlist" for e in evs), [e[0] for e in evs])
+app.api_check_info("bukan-url")
+check("22 cek info URL invalid -> modal_warn",
+      any(e[0] == "modal_warn" for e in drain(app)))
+
+# --- 23. api_start_download single: sukses / gagal / cancel ---
+app._info_cache = None
+evs = run_api(app, lambda: app.api_start_download({
+    "url": "https://youtu.be/vidX", "fmtKind": "video", "resolution": "720p",
+    "cookies": "Chrome", "scope": "video"}))
+hist = core.load_history()
+check("23 unduh single sukses -> history + summary ✅",
+      len(hist) == 1 and hist[0]["title"] == "Video Uji" and
+      any(e[0] == "summary" and "✅" in e[1] for e in evs),
+      [e[0] for e in evs])
+app._info_cache = None
+patch(core, "download_video", dl_fail)
+evs = run_api(app, lambda: app.api_start_download({
+    "url": "https://youtu.be/vidX", "fmtKind": "video", "resolution": "720p"}))
+failed = core.load_failed()
+check("23 unduh gagal -> entri Riwayat Gagal + summary ❌",
+      len(failed) == 1 and failed[0]["title"] == "Video Uji" and
+      any(e[0] == "summary" and "❌" in e[1] for e in evs),
+      [e[0] for e in evs])
+app._info_cache = None
+# Simulasi user klik Batalkan SAAT download berjalan: stub meng-set
+# cancel_event di tengah jalan (cancel_event.clear() oleh _start_worker
+# saat mulai — set sebelum start tidak berarti).
+def dl_cancel_mid(*a, **k):
+    app.cancel_event.set()
+    return False
+
+
+patch(core, "download_video", dl_cancel_mid)
+evs = run_api(app, lambda: app.api_start_download({
+    "url": "https://youtu.be/vidX", "fmtKind": "video", "resolution": "720p"}))
+check("23 unduh cancel -> summary dibatalkan, TIDAK masuk gagal",
+      any(e[0] == "summary" and "dibatalkan" in e[1] for e in evs) and
+      len(core.load_failed()) == 1,  # gagal sebelumnya, tidak bertambah
+      [e[0] for e in evs])
+app.cancel_event.clear()
+patch(core, "download_video", dl_ok)
+
+# --- 24. api_start_download playlist: rentang modal + sukses / kosong ---
+app._info_cache = None
+threading.Thread(target=lambda: app.api_start_download({
+    "url": "https://www.youtube.com/playlist?list=PLx", "fmtKind": "video",
+    "resolution": "720p"}), daemon=True).start()
+mid = wait_modal_open(app)
+check("24 playlist -> modal rentang muncul", mid is not None)
+app.api_answer_modal(mid, "1-2")
+evs = wait_worker(app)
+summary = [e for e in evs if e[0] == "summary"]
+check("24 rentang 1-2 -> 2 video sukses + summary ✅",
+      summary and "✅" in summary[0][1] and "2 berhasil" in summary[0][1],
+      summary and summary[0][1])
+threading.Thread(target=lambda: app.api_start_download({
+    "url": "https://www.youtube.com/playlist?list=PLx", "fmtKind": "video",
+    "resolution": "720p"}), daemon=True).start()
+mid = wait_modal_open(app)
+app.api_answer_modal(mid, None)  # cancel rentang
+evs = wait_worker(app, expect_worker=False)
+check("24 rentang dibatalkan -> summary dibatalkan",
+      any(e[0] == "summary" and "dibatalkan" in e[1] for e in evs),
+      [e[0] for e in evs])
+
+# --- 25. ytdlp belum terinstall -> konfirmasi install ---
+patch(core, "ytdlp_installed", lambda: False)
+called_setup = {"n": 0}
+patch(core, "setup_prereqs", lambda: called_setup.__setitem__("n", 1))
+threading.Thread(target=lambda: app.api_start_download({
+    "url": "https://youtu.be/vidX", "fmtKind": "video", "resolution": "720p"}),
+    daemon=True).start()
+mid = wait_modal_open(app)
+check("25 modal konfirmasi install muncul", mid is not None)
+app.api_answer_modal(mid, True)
+evs = wait_worker(app)
+check("25 jawab ya -> worker setup jalan (setup_prereqs dipanggil)",
+      called_setup["n"] == 1 and
+      any(e[0] == "status_refresh" for e in evs), called_setup["n"])
+patch(core, "ytdlp_installed", lambda: True)
+
+# --- 26. api_setup ---
+evs = run_api(app, lambda: app.api_setup())
+check("26 setup -> status_refresh", any(e[0] == "status_refresh" for e in evs))
+
+# --- 27. api_update_ytdlp dua cabang ---
+patch(core, "ytdlp_version", lambda: None)
+evs = run_api(app, lambda: app.api_update_ytdlp())
+check("27 yt-dlp belum ada -> summary peringatan",
+      any(e[0] == "summary" and "belum terinstall" in e[1] for e in evs))
+patch(core, "ytdlp_version", lambda: "2026.11.10")
+upd = {"called": False}
+patch(core, "update_ytdlp", lambda: upd.__setitem__("called", True))
+evs = run_api(app, lambda: app.api_update_ytdlp())
+check("27 update jalan -> status_refresh", upd["called"] and
+      any(e[0] == "status_refresh" for e in evs))
+
+# --- 28. api_uninstall tiga cabang ---
+patch(core, "load_manifest", lambda: {"installed": {}})
+app.api_uninstall()
+check("28 manifest kosong -> modal_info",
+      any(e[0] == "modal_info" for e in drain(app)))
+patch(core, "load_manifest",
+      lambda: {"installed": {"yt-dlp": "pip", "ffmpeg": "portable"}})
+patch(core, "run_pip", lambda args: None)
+patch(core, "FFMPEG_DIR", TMP / "ffmpeg-dir")
+patch(core, "TOOLS_DIR", TMP / "tools")
+threading.Thread(target=lambda: app.api_uninstall(), daemon=True).start()
+mid = wait_modal_open(app)
+app.api_answer_modal(mid, True)
+evs = wait_worker(app)
+check("28 uninstall ya -> worker jalan + summary ✅",
+      any(e[0] == "summary" and "✅" in e[1] for e in evs), [e[0] for e in evs])
+threading.Thread(target=lambda: app.api_uninstall(), daemon=True).start()
+mid = wait_modal_open(app)
+app.api_answer_modal(mid, False)
+evs = wait_worker(app, expect_worker=False)
+check("28 uninstall tidak -> tidak ada worker (busy False)", app.busy is False)
+
+# --- 29. api_retry_failed: kosong / sukses / gagal ---
+app.api_retry_failed([])
+check("29 retry tanpa pilih -> modal_info",
+      any(e[0] == "modal_info" for e in drain(app)))
+core.save_failed([
+    {"title": "G1", "url": "https://youtu.be/g1", "fmt": fmt_v, "kind": "single"},
+    {"title": "G2", "url": "https://youtu.be/g2", "fmt": fmt_v, "kind": "single"},
+])
+evs = run_api(app, lambda: app.api_retry_failed(
+    ["https://youtu.be/g1", "https://youtu.be/g2"]))
+hist = core.load_history()
+check("29 retry sukses -> 2 history, daftar gagal bersih",
+      len([h for h in hist if h["title"].startswith("G")]) == 2 and
+      len(core.load_failed()) == 0, [e[0] for e in evs])
+patch(core, "download_video", dl_fail)
+core.save_failed([  # isi ulang — retry sukses pertama mengosongkan daftar
+    {"title": "G1", "url": "https://youtu.be/g1", "fmt": fmt_v, "kind": "single"},
+    {"title": "G2", "url": "https://youtu.be/g2", "fmt": fmt_v, "kind": "single"},
+])
+evs = run_api(app, lambda: app.api_retry_failed(
+    ["https://youtu.be/g1", "https://youtu.be/g2"]))
+check("29 retry gagal semua -> summary '2 tetap gagal' (paritas legacy: "
+      "retry gagal tidak menambah entri duplikat)",
+      any(e[0] == "summary" and "2 tetap gagal" in e[1] for e in evs) and
+      len(core.load_failed()) == 2,
+      [e[0] for e in evs])
+patch(core, "download_video", dl_ok)
+
+# --- 30. api_clear_failed_history tiga cabang ---
+core.save_failed([{"title": "G1", "url": "https://youtu.be/g1",
+                   "fmt": fmt_v, "kind": "single"}])
+threading.Thread(target=lambda: app.api_clear_failed_history(), daemon=True).start()
+mid = wait_modal_open(app)
+app.api_answer_modal(mid, False)
+time.sleep(0.4)
+drain(app)
+check("30 jawab tidak -> file gagal TETAP", len(core.load_failed()) >= 1)
+threading.Thread(target=lambda: app.api_clear_failed_history(), daemon=True).start()
+mid = wait_modal_open(app)
+app.api_answer_modal(mid, True)
+evs = wait_worker(app)
+check("30 jawab ya -> file gagal dihapus + summary ✅",
+      core.FAILED_FILE.exists() is False and
+      any(e[0] == "summary" and "✅" in e[1] for e in evs), [e[0] for e in evs])
+
+# --- 31. api_clear_history_success tiga cabang ---
+core.clear_history()
+app.api_clear_history_success()
+check("31 riwayat sukses kosong -> modal_info",
+      any(e[0] == "modal_info" for e in drain(app)))
+core.save_history([{"title": "H", "url": "u", "path": "p", "kind": "single",
+                    "fmt": fmt_v, "time": "t"}])
+threading.Thread(target=lambda: app.api_clear_history_success(), daemon=True).start()
+mid = wait_modal_open(app)
+app.api_answer_modal(mid, False)
+time.sleep(0.4)
+drain(app)
+check("31 jawab tidak -> history tetap", len(core.load_history()) == 1)
+threading.Thread(target=lambda: app.api_clear_history_success(), daemon=True).start()
+mid = wait_modal_open(app)
+app.api_answer_modal(mid, True)
+evs = wait_worker(app)
+check("31 jawab ya -> history dihapus + summary",
+      len(core.load_history()) == 0 and
+      any(e[0] == "summary" for e in evs))
+
+# --- 32. api_redownload: semua cabang + parsing path playlist ---
+app.api_redownload([], {"fmtKind": "audio", "codec": "MP3"})
+check("32 tanpa entri -> modal_info",
+      any(e[0] == "modal_info" for e in drain(app)))
+core.save_history([{"title": "H1", "url": "https://youtu.be/h1",
+                    "path": str(TMP / "downloads" / "PLx" / "01_T1.mp4"),
+                    "kind": "playlist", "fmt": fmt_v, "time": "t"}])
+with app._queue_lock:
+    app._queue_items.clear()  # bersihkan sisa item test sebelumnya
+drain(app)
+threading.Thread(target=lambda: app.api_redownload(
+    ["https://youtu.be/h1"],
+    {"fmtKind": "audio", "codec": "MP3", "quality": "192 kbps (bawaan)"}),
+    daemon=True).start()
+evs = wait_worker(app)
+check("32 redownload audio playlist -> folder asli + history baru",
+      any(e[0] == "video_start" for e in evs) and
+      (TMP / "downloads" / "PLx").exists(), [e[0] for e in evs])
+evs = run_api(app, lambda: app.api_redownload(["https://youtu.be/h1"], None))
+check("32 choice None (modal dibatalkan) -> tidak jalan", app.busy is False)
+
+# --- 33. api_history_to_queue: duplikat dilewati ---
+core.save_history([{"title": "H1", "url": "https://youtu.be/q1",
+                    "path": "p", "kind": "single", "fmt": fmt_v, "time": "t"}])
+with app._queue_lock:
+    app._queue_items.append({"url": "https://youtu.be/q1", "fmt": "x",
+                             "scope": "video", "label": "L"})
+app.api_history_to_queue(["https://youtu.be/q1"])
+with app._queue_lock:
+    n = len(app._queue_items)
+check("33 duplikat queue -> tidak ditambah lagi", n == 1, n)
+with app._queue_lock:
+    app._queue_items.clear()
+drain(app)
+
+# --- 34. api_copy_to_clipboard & get_clipboard semua cabang ---
+app.api_copy_to_clipboard([])
+check("34 salin tanpa entri -> modal_info",
+      any(e[0] == "modal_info" for e in drain(app)))
+app.api_copy_to_clipboard(["https://youtu.be/c1", "https://youtu.be/c2"])
+check("34 salin -> status event (clipboard stub True)",
+      any(e[0] == "status" and "clipboard" in e[1] for e in drain(app)))
+patch(yt_gui, "_clipboard_set", lambda t: False)
+app.api_copy_to_clipboard(["https://youtu.be/c1"])
+check("34 clipboard gagal -> modal_warn",
+      any(e[0] == "modal_warn" for e in drain(app)))
+patch(yt_gui, "_clipboard_set", lambda t: True)
+check("34 get_clipboard stub", app.api_get_clipboard() == "https://youtu.be/stub")
+
+# --- 35. open_downloads & open_history_file/folder semua cabang ---
+starts = {"n": 0}
+patch(os, "startfile", lambda p: starts.__setitem__("n", starts["n"] + 1))
+app.api_open_downloads()
+check("35 buka folder unduhan -> os.startfile", starts["n"] == 1, starts["n"])
+hist_path = TMP / "file_uji.txt"
+hist_path.write_text("x", encoding="utf-8")
+core.save_history([{"title": "HF", "url": "https://youtu.be/hf",
+                    "path": str(hist_path), "kind": "single",
+                    "fmt": fmt_v, "time": "t"}])
+app.api_open_history_file("https://youtu.be/hf")
+check("35 buka file riwayat -> os.startfile", starts["n"] == 2)
+app.api_open_history_folder("https://youtu.be/hf")
+check("35 buka folder riwayat -> os.startfile", starts["n"] == 3)
+app.api_open_history_file("https://youtu.be/hilang")
+check("35 entri riwayat tidak ditemukan -> modal_info",
+      any(e[0] == "modal_info" for e in drain(app)))
+patch(os, "startfile", lambda p: (_ for _ in ()).throw(OSError("dinonaktifkan")))
+app.api_open_downloads()
+check("35 startfile gagal -> modal_warn",
+      any(e[0] == "modal_warn" for e in drain(app)))
+patch(os, "startfile", lambda p: starts.__setitem__("n", starts["n"] + 1))
+
+# --- 36. api_add_to_queue duplikat / remove / clear_queue tiga cabang ---
+app.api_add_to_queue({"url": "https://youtu.be/dup", "fmtKind": "video",
+                      "resolution": "720p"})
+app.api_add_to_queue({"url": "https://youtu.be/dup", "fmtKind": "video",
+                      "resolution": "720p"})
+check("36 duplikat -> modal_warn, tetap 1 item",
+      any(e[0] == "modal_warn" for e in drain(app)))
+with app._queue_lock:
+    n = len(app._queue_items)
+check("36 queue tetap 1", n == 1, n)
+app.api_remove_from_queue("https://youtu.be/dup")
+with app._queue_lock:
+    n = len(app._queue_items)
+check("36 hapus item -> queue kosong", n == 0)
+drain(app)
+app.api_clear_queue()
+check("36 kosongkan saat kosong -> modal_info",
+      any(e[0] == "modal_info" for e in drain(app)))
+app.api_add_to_queue({"url": "https://youtu.be/dup", "fmtKind": "video",
+                      "resolution": "720p"})
+drain(app)
+threading.Thread(target=lambda: app.api_clear_queue(), daemon=True).start()
+mid = wait_modal_open(app)
+app.api_answer_modal(mid, False)
+evs = wait_worker(app, expect_worker=False)
+with app._queue_lock:
+    n = len(app._queue_items)
+check("36 kosongkan jawab tidak -> tetap ada", n == 1)
+threading.Thread(target=lambda: app.api_clear_queue(), daemon=True).start()
+mid = wait_modal_open(app)
+app.api_answer_modal(mid, True)
+evs = wait_worker(app, expect_worker=False)
+with app._queue_lock:
+    n = len(app._queue_items)
+check("36 kosongkan jawab ya -> kosong", n == 0)
+drain(app)
+
+# --- 37. api_run_queue: kosong / worker single+playlist ---
+app.api_run_queue("5")
+check("37 queue kosong -> modal_info",
+      any(e[0] == "modal_info" for e in drain(app)))
+app._anti_bot_wait = lambda base: True  # percepat (instance stub)
+app.api_add_to_queue({"url": "https://youtu.be/vidX", "fmtKind": "video",
+                      "resolution": "720p", "scope": "video"})
+app.api_add_to_queue({"url": "https://www.youtube.com/playlist?list=PLx",
+                      "fmtKind": "video", "resolution": "720p",
+                      "scope": "playlist"})
+drain(app)
+evs = run_api(app, lambda: app.api_run_queue("5"), timeout=10)
+summary = [e for e in evs if e[0] == "summary"]
+check("37 queue 1 video + 1 playlist (3 video) -> summary selesai",
+      summary and "✅" in summary[0][1] and "4 video terunduh" in summary[0][1],
+      summary and summary[0][1])
+hist = core.load_history()
+check("37 queue -> history single + playlist tercatat",
+      len([h for h in hist if h["kind"] == "single"]) >= 1 and
+      len([h for h in hist if h["kind"] == "playlist"]) >= 3, len(hist))
+
+# --- 38. api_confirm_exit & on_window_closing semua cabang ---
+app.busy = True
+app.cancel_event.clear()
+app._closing_confirmed = False
+app.api_confirm_exit(True)
+check("38 keluar saat busy -> cancel + destroy",
+      app.cancel_event.is_set() and win.destroyed is True)
+app._closing_confirmed = False  # api_confirm_exit men-set flag — reset utk cabang berikutnya
+check("38 closing saat busy (belum konfirmasi) -> dibatalkan + modal",
+      app.on_window_closing() is False and
+      any(e[0] == "exit_confirm" for e in drain(app)))
+app._closing_confirmed = True
+check("38 closing setelah konfirmasi -> boleh tutup",
+      app.on_window_closing() is True)
+app.busy = False
+app._closing_confirmed = False
+check("38 closing saat tidak busy -> boleh tutup",
+      app.on_window_closing() is True)
+
+# --- 39. Anti-bot: cabang cancel & jeda nyata + bisa dijeda ---
+app.__dict__.pop("_anti_bot_wait", None)  # buang stub instance dari section 37
+app.busy = True
+app.cancel_event.set()
+check("39 anti-bot saat cancel -> False", app._anti_bot_wait(5) is False)
+app.cancel_event.clear()
+done = {}
+
+
+def antibot():
+    done["r"] = app._anti_bot_wait(5)
+
+
+tt = threading.Thread(target=antibot, daemon=True)
+tt.start()
+app.pause_event.set()          # jeda anti-bot ikut bisa dijeda
+time.sleep(0.5)
+check("39 anti-bot menunggu >0.5s (min 5 dtk) & bisa dijeda",
+      not done.get("r") and tt.is_alive())
+app.pause_event.clear()
+tt.join(timeout=12)
+check("39 anti-bot selesai True setelah >=5 dtk", done.get("r") is True)
+app.busy = False
+
+# --- 40. api_on_ready: refresh semua data awal ---
+app.api_on_ready()
+evs = drain(app)
+kinds = [e[0] for e in evs]
+check("40 on_ready -> boot + refresh semua + log sapaan",
+      all(k in kinds for k in ("boot", "status_refresh", "failed_refresh",
+                               "history_refresh", "queue_refresh", "log")),
+      kinds)
+
 print(f"\n== {PASS} pass, {len(FAILS)} fail ==")
+restore()
 sys.exit(1 if FAILS else 0)
