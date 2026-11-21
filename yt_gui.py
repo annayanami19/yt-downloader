@@ -526,6 +526,12 @@ class App:
                 self.emit(("log", "✖ Error tak terduga:\n" + traceback.format_exc()))
                 self.emit(("summary", f"Terjadi error: {exc}", True))
             finally:
+                # WAJIB: state busy di PYTHON juga dilepas di sini — legacy
+                # melepasnya via handler worker_done di main thread Tkinter;
+                # di backend HTML handler-nya di JS, jadi Python sendiri yang
+                # harus me-set self.busy=False (tanpa ini semua aksi berikut
+                # ditolak "Sedang sibuk" selamanya).
+                self._set_busy(False)
                 self.emit(("worker_done",))
 
         threading.Thread(target=wrap, daemon=True).start()

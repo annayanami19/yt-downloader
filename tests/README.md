@@ -1,5 +1,16 @@
 # Tests
 
+## Test backend — `test_backend_smoke.py` (Python)
+
+Menjalankan `yt_gui.py` headless (mock window): kontrak event bus → JS,
+callback progres + cancel (`UserCancel`), notifikasi native, settings,
+queue, modal bridge antar-thread, pause kooperatif, dan **life-cycle busy
+worker** (bug v3.0: `self.busy` tidak pernah lepas setelah worker pertama).
+
+```bash
+python tests/test_backend_smoke.py     # 22 assertion
+```
+
 ## Test fungsional UI — `ui_functional.test.js`
 
 Menjalankan `ui/index.html` + `ui/app.js` dalam DOM headless (jsdom):
@@ -23,7 +34,8 @@ Lalu dari root repo:
 NODE_PATH="$TEMP/ytgui-uitest-deps/node_modules" node tests/ui_functional.test.js
 ```
 
-Exit code `0` = semua lulus. Cakupan (68 assertion, ~21 grup):
+Exit code `0` = semua lulus. Cakupan (68 assertion, ~21 grup) — grup T0
+membutuhkan event `boot` dikirim manual karena backend di-stub:
 
 | Grup | Apa yang diuji |
 |---|---|
