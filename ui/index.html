@@ -139,7 +139,9 @@
         </div>
         <div class="action-row">
           <button class="btn primary" id="btnDownload" data-busy-disable>⬇ Mulai Unduh</button>
-          <button class="btn" id="btnQueueAdd" data-busy-disable>➕ Tambah ke Queue</button>
+          <!-- Sengaja TANPA data-busy-disable — paritas legacy: URL boleh
+               ditambah ke queue selama proses berjalan (masuk run berikutnya) -->
+          <button class="btn" id="btnQueueAdd">➕ Tambah ke Queue</button>
           <button class="btn ghost" id="btnCancel" disabled>✖ Batalkan</button>
           <button class="btn warn-ghost" id="btnPause" disabled>⏸ Jeda</button>
         </div>

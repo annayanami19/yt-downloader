@@ -726,6 +726,7 @@ $("btnHistToQueue").addEventListener("click", () => {
     return;
   }
   callApi("history_to_queue", [...S.selHistory]);
+  showPage("queue"); // paritas legacy: langsung buka tab Queue (yt_gui_legacy:1706)
 });
 $("btnHistClear").addEventListener("click", () => callApi("clear_history_success"));
 

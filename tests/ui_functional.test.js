@@ -226,7 +226,7 @@ const BOOT_BASE = {
   push(["busy", true, "Mengunduh..."]);
   check("T9 busy -> SEMUA tombol data-busy-disable nonaktif",
         ["btnDownload", "btnInfo", "btnSetup", "btnUpdate", "btnUninstall",
-         "btnClearScreen", "btnPaste", "btnQueueAdd",
+         "btnClearScreen", "btnPaste",
          "btnQueueRun", "btnQueueClear", "btnFailReload", "btnFailRetryAll",
          "btnFailClear", "btnHistReload", "btnHistClear", "delaySelect",
          "cookiesSelect", "resSelect", "codecSelect", "aqualitySelect",
@@ -234,6 +234,11 @@ const BOOT_BASE = {
           .every((id) => $(id).disabled === true));
   check("T9 Buka Folder TETAP aktif saat busy (paritas legacy)",
         $("btnOpenFolder").disabled === false);
+  check("T9 Tambah ke Queue TETAP aktif saat busy (paritas legacy)",
+        $("btnQueueAdd").disabled === false);
+  click($("btnQueueAdd"));
+  check("T9 Tambah ke Queue saat busy -> add_to_queue terpanggil",
+        lastCall("add_to_queue") !== null);
   check("T9 busy -> Cancel/Jeda aktif", !$("btnCancel").disabled && !$("btnPause").disabled);
   check("T9 status tugas", $("statusText").textContent.includes("Mengunduh..."));
   check("T9 bar indeterminate saat mulai",
@@ -334,7 +339,10 @@ const BOOT_BASE = {
         lastCall("open_history_folder") &&
         lastCall("open_history_folder")[1] === "https://youtu.be/h2");
   click($("btnHistToQueue"));
-  check("T14 riwayat -> queue", lastCall("history_to_queue") !== null);
+  check("T14 riwayat -> queue + otomatis buka halaman Queue (paritas legacy)",
+        lastCall("history_to_queue") !== null &&
+        $("page-queue").hidden === false);
+  click(document.querySelector('.nav-item[data-page="download"]')); // kembali
   click($("btnHistReload"));
   check("T14 muat ulang -> refresh_history", lastCall("refresh_history") !== null);
   click($("btnHistClear"));
