@@ -2,7 +2,7 @@
 
 > Alat unduh video tunggal / playlist YouTube sebagai video MP4 atau audio —
 > base Python, launcher Windows (CLI + GUI).
-> Versi **v2.2** · Status: implementasi selesai & teruji.
+> Versi **v2.3** · Status: implementasi selesai & teruji.
 
 Unduh video tunggal atau seluruh playlist YouTube dalam satu klik. Tersedia
 dua antarmuka: **menu interaktif CLI** (via `YT-DOWNLOAD.bat`) dan
@@ -16,12 +16,22 @@ jeda anti-bot, serta pilihan codec audio.
 - **Video tunggal & playlist** — semua varian URL: `watch?v=`, `youtu.be/`,
   `/shorts/`, `/live/`, `playlist?list=`. URL watch yang membawa `list=`
   ditanya: video ini saja, atau seluruh playlist.
+- **Pilih sebagian playlist** — sebelum unduh, pilih item tertentu saja
+  (`5-10`, `1,3,7`, campuran) atau biarkan kosong untuk semua.
 - **Format lengkap** — video MP4 (360p–1080p/Best) atau audio: MP3, M4A,
   Opus, Vorbis, FLAC, ALAC, WAV dengan bitrate CBR atau VBR (kualitas audio
   via GUI).
 - **GUI + Queue** — kumpulkan banyak URL (format boleh beda per item) lalu
   jalankan semuanya dalam satu klik; jeda anti-bot acak antar video
   (rekomendasi wiki yt-dlp untuk sesi tamu).
+- **Riwayat unduhan** — tab khusus daftar unduhan sukses (waktu, lokasi file)
+  dengan tombol Buka File/Folder. Entri bisa **diunduh ulang dengan format
+  lain** (mis. MP4 → MP3) atau **dimasukkan kembali ke Queue** tanpa paste
+  ulang URL.
+- **Cookies browser** — dukung video age-restricted/butuh login lewat cookies
+  Chrome/Edge/Firefox/Brave/Opera/Vivaldi.
+- **Nyaman dipakai** — settings tersimpan antar sesi; tombol paste + deteksi
+  URL YouTube dari clipboard; notifikasi saat unduhan selesai.
 - **Prasyarat otomatis** — yt-dlp via pip + ffmpeg portable Windows
   diunduh otomatis; uninstall bersih lewat manifest.
 - **Tangguh** — unduhan gagal tercatat & bisa diunduh ulang (maks 3x/video);
@@ -72,9 +82,13 @@ yt=download/
 ├── YT-DOWNLOAD.bat         ← launcher CLI Windows
 ├── YT-DOWNLOAD-GUI.bat     ← launcher GUI Windows
 ├── requirements.txt        ← dependensi pip
+├── assets/                 ← icon aplikasi (.ico + .png)
+├── scripts/                ← generator icon (make_icon.py)
 ├── docs/                   ← dokumentasi (Diátaxis)
 ├── downloads/              ← (runtime) hasil unduhan
 ├── log/download.log        ← (runtime) log harian
+├── history.json            ← (runtime) riwayat unduhan sukses
+├── settings.json           ← (runtime) preferensi GUI tersimpan
 └── tools/ffmpeg/           ← (runtime) ffmpeg portable
 ```
 
@@ -90,6 +104,7 @@ Selengkapnya: [docs/how-to/troubleshooting.md](docs/how-to/troubleshooting.md)
 
 ## 📦 Versi
 
-Versi saat ini: **v2.2** (GUI + Queue + jeda anti-bot + kualitas audio).
+Versi saat ini: **v2.3** (icon aplikasi + riwayat unduhan + pemilih rentang
+playlist + cookies browser + settings tersimpan).
 Riwayat perubahan: [CHANGELOG.md](CHANGELOG.md) ·
 Kebijakan versi & arsip: [docs/explanation/versi-dan-arsip.md](docs/explanation/versi-dan-arsip.md)

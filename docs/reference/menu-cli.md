@@ -44,16 +44,27 @@ Fakta teknis — untuk panduan langkah demi langkah lihat
 
 1. Prompt URL → paste URL YouTube (video tunggal atau playlist).
 2. Info video/playlist ditampilkan (judul, uploader, durasi / jumlah video).
-3. **Pilih format**:
+3. **(Khusus playlist)** Pilih rentang item yang mau diunduh:
+   - Kosongkan (Enter) → semua video
+   - `5-10` → rentang · `1,3,7` → beberapa · `2-4,9,11-12` → campuran
+4. **Pilih format**:
    - `[1] Video — pilih resolusi` (default, Enter)
-   - `[2] Audio saja (MP3 192 kbps)`
-4. Bila Video → pilih resolusi:
+   - `[2] Audio — codec/kualitas bisa dipilih (bawaan MP3 192)`:
+
+     ```text
+     Format audio : [1] MP3 (default)  [2] M4A  [3] Opus  [4] FLAC
+     Kualitas     : [1] 320  [2] 256  [3] 192 (default)  [4] 128  [5] VBR q0  [6] VBR q2
+     Normalisasi  : y/N (loudnorm -16 LUFS)
+     Channel      : [1] Stereo (default)  [2] Mono
+     Bahasa track : kode bahasa (kosong = asli; mis. en/ja) — utk video multi-audio
+     ```
+5. Bila Video → pilih resolusi:
 
    ```text
    [1] 360p   [2] 480p   [3] 720p (default)   [4] 1080p   [5] Best   [0] Kembali
    ```
 
-5. Konfirmasi → unduhan berjalan dengan progres realtime.
+6. Konfirmasi → unduhan berjalan dengan progres realtime.
 
 ## Pintasan CLI (non-interaktif)
 

@@ -55,6 +55,26 @@ CLI: menu `1`) — ffmpeg portable Windows diunduh otomatis. Cek chip
 > (`brew install ffmpeg` / `sudo apt install ffmpeg`), karena auto-download
 > portable hanya untuk Windows.
 
+## Video age-restricted / butuh login gagal diunduh
+
+**Gejala:** video gagal dengan pesan *"Sign in to confirm your age"* atau
+*"This video is only available to Music Premium members"* / butuh akun.
+
+**Solusi:** pakai cookies browser di GUI:
+
+1. Pastikan kamu **sudah login** ke YouTube di browser tersebut
+   (Chrome/Edge/Firefox/Brave/Opera/Vivaldi).
+2. Pilih browser di dropdown **🍪 Cookies** di kartu unduhan.
+3. Unduh lagi.
+
+**Bila muncul error profil terkunci** (*"could not copy Chrome cookie
+database"*): browser sedang berjalan dan mengunci file cookies-nya.
+**Tutup browser tersebut** sepenuhnya, lalu ulangi unduhan.
+
+> Cookies dipakai hanya oleh yt-dlp di komputermu sendiri — tidak dikirim ke
+> mana pun. Setelah selesai, kembalikan dropdown ke *"Tidak ada"* bila tidak
+> diperlukan lagi.
+
 ## File `.part` tertinggal / daftar gagal menumpuk
 
 - File `.part` adalah sisa unduhan yang terputus — **boleh dihapus manual**

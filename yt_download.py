@@ -30,6 +30,7 @@ from __future__ import annotations
 import argparse
 import json
 import shutil
+import socket
 import subprocess
 import sys
 import time
@@ -47,6 +48,8 @@ DOWNLOADS_DIR = BASE_DIR / "downloads"
 LOG_DIR = BASE_DIR / "log"
 LOG_FILE = LOG_DIR / "download.log"
 FAILED_FILE = BASE_DIR / "failed-videos.json"
+HISTORY_FILE = BASE_DIR / "history.json"
+MAX_HISTORY = 500  # batas entri riwayat sukses (yang terlama dibuang)
 
 FFMPEG_ZIP_URL = "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip"
 
@@ -67,6 +70,46 @@ VIDEO_RESOLUTIONS = {
 DEFAULT_RESOLUTION = "3"  # 720p
 BACK_INPUTS = {"k", "0"}  # tombol kembali di semua prompt
 MAX_RETRIES = 3  # maksimal percobaan unduh ulang per video gagal
+
+
+# ---------------------------------------------------------------------------
+# Pemaksa IPv4 (kompatibel dengan Cloudflare WARP "Traffic & DNS"/HTTPS)
+# ---------------------------------------------------------------------------
+# WARP mode DNS-only/HTTPS memasang resolver lokal (127.0.2.2) yang
+# mengembalikan record AAAA (IPv6) di urutan depan. Python mengambil alamat
+# pertama, sehingga koneksi ke YouTube lewat IPv6 WARP -> dibalas halaman
+# "Sign in to confirm you're not a bot". Memaksa AF_INET membuat Python
+# hanya melihat alamat IPv4, tanpa mengubah setting WARP maupun sistem.
+#
+# Patchnya idempoten: memanggil enable dua kali tidak menumpuk pembelokan.
+
+_original_getaddrinfo = getattr(socket, "_original_getaddrinfo", socket.getaddrinfo)
+_ipv4_override_active = False
+
+
+def _ipv4_getaddrinfo(host, port, family=0, type=0, proto=0, flags=0):
+    """getaddrinfo yang selalu menanyakan AF_INET (IPv4 saja)."""
+    return _original_getaddrinfo(host, port, socket.AF_INET, type, proto, flags)
+
+
+def enable_force_ipv4() -> None:
+    """Paksa semua koneksi baru lewat IPv4. Aman dipanggil berulang."""
+    global _ipv4_override_active
+    if not _ipv4_override_active:
+        socket.getaddrinfo = _ipv4_getaddrinfo
+        _ipv4_override_active = True
+
+
+def disable_force_ipv4() -> None:
+    """Kembalikan resolusi alamat normal (IPv4/IPv6)."""
+    global _ipv4_override_active
+    if _ipv4_override_active:
+        socket.getaddrinfo = _original_getaddrinfo
+        _ipv4_override_active = False
+
+
+def force_ipv4_enabled() -> bool:
+    return _ipv4_override_active
 
 
 # ---------------------------------------------------------------------------
@@ -176,8 +219,13 @@ def add_failed_entry(
     extra: field tambahan opsional (mis. acodec/aquality dari GUI) ikut
            tersimpan agar unduh ulang memakai setelan yang sama.
     """
-    if any(e.get("url") == url for e in failed_list):
-        return
+    for e in failed_list:
+        if e.get("url") == url:
+            # Duplikat: perbarui field-nya (fmt/codec dari kegagalan terbaru)
+            # supaya unduh ulang memakai setelan terakhir, bukan yang lama.
+            e.update({"playlist": playlist, "index": index, "title": title,
+                      "fmt": fmt, "kind": kind, **extra})
+            return
     entry = {
         "playlist": playlist,
         "index": index,
@@ -193,6 +241,94 @@ def add_failed_entry(
 def remove_failed_entry(failed_list: list[dict], url: str) -> None:
     """Hapus video dari daftar gagal (setelah berhasil diunduh ulang)."""
     failed_list[:] = [e for e in failed_list if e.get("url") != url]
+
+
+# ---------------------------------------------------------------------------
+# Riwayat unduhan sukses (history.json)
+# ---------------------------------------------------------------------------
+
+def load_history() -> list[dict]:
+    """Baca riwayat unduhan sukses (entri terbaru di depan)."""
+    if HISTORY_FILE.exists():
+        try:
+            data = json.loads(HISTORY_FILE.read_text(encoding="utf-8"))
+            if isinstance(data, list):
+                return data
+        except (json.JSONDecodeError, OSError):
+            pass
+    return []
+
+
+def save_history(history_list: list[dict]) -> None:
+    HISTORY_FILE.write_text(
+        json.dumps(history_list, indent=2, ensure_ascii=False), encoding="utf-8"
+    )
+
+
+def add_history_entry(
+    history_list: list[dict],
+    title: str,
+    url: str,
+    path: str,
+    kind: str = "single",
+    fmt: str = "",
+    **extra,
+) -> None:
+    """Catat satu unduhan SUKSES ke riwayat (terbaru di depan, maks MAX_HISTORY).
+
+    path: path file hasil (relatif ke BASE_DIR bila memungkinkan) — dipakai
+    GUI untuk tombol "Buka File"/"Buka Folder".
+    extra: field tambahan opsional (mis. acodec/aquality dari GUI).
+    """
+    entry = {
+        "title": title,
+        "url": url,
+        "path": path,
+        "kind": kind,  # "single" | "playlist"
+        "fmt": fmt,
+        "time": time.strftime("%Y-%m-%d %H:%M:%S"),
+    }
+    entry.update(extra)
+    history_list.insert(0, entry)
+    del history_list[MAX_HISTORY:]
+
+
+def clear_history() -> None:
+    """Hapus seluruh riwayat unduhan (file history.json)."""
+    try:
+        if HISTORY_FILE.exists():
+            HISTORY_FILE.unlink()
+    except OSError:
+        pass
+
+
+def result_path(info: dict | None, out_dir: Path) -> str:
+    """Ambil path file hasil unduhan dari info yt-dlp (best-effort).
+
+    yt-dlp memperbarui info['filepath'] setelah postprocess (merge/ekstrak),
+    jadi nilai ini adalah file final. Bila tidak tersedia, pakai folder tujuan.
+    Return: path relatif ke BASE_DIR bila memungkinkan (agar GUI portabel).
+    """
+    candidates: list[str] = []
+    if isinstance(info, dict):
+        candidates.append(info.get("filepath") or "")
+        for req in (info.get("requested_downloads") or []):
+            if isinstance(req, dict):
+                candidates.append(req.get("filepath") or "")
+    for cand in candidates:
+        if cand:
+            p = Path(cand)
+            if p.is_absolute():
+                try:
+                    return str(p.relative_to(BASE_DIR))
+                except ValueError:
+                    return str(p)
+            return str(p)
+    # Fallback: folder tujuan saja (file sudah ada di sana)
+    try:
+        return str(out_dir.relative_to(BASE_DIR))
+    except ValueError:
+        return str(out_dir)
 
 
 # ---------------------------------------------------------------------------
@@ -460,9 +596,10 @@ def update_ytdlp() -> None:
     try:
         result = run_pip(["install", "-U", "yt-dlp"])
     except OSError as exc:
+        # TANPA input() di sini: fungsi ini juga dipanggil GUI dari worker
+        # thread — menunggu stdin bisa memblokir selamanya / crash pythonw.
         print(f"  ✖ Tidak bisa menjalankan pip: {exc}")
         print("     Coba manual: pip install -U yt-dlp")
-        input("  Tekan Enter untuk kembali ke menu utama...")
         return
 
     latest = ytdlp_version()
@@ -491,6 +628,71 @@ def ask_continue(prompt: str) -> bool | None:
     return answer in ("", "y", "yes")
 
 
+def parse_playlist_range(spec: str, total: int) -> list[int] | None:
+    """Parse spesifikasi rentang playlist -> daftar nomor (1-based).
+
+    Format yang diterima (dipisah koma; tiap bagian boleh rentang):
+      ""            -> semua item [1..total]
+      "5-10"        -> 5,6,7,8,9,10
+      "1,3,7"       -> 1,3,7
+      "2-4,9,11-12" -> campuran
+    Return None bila spesifikasi tidak valid (di luar 1..total / format salah).
+    """
+    spec = spec.strip()
+    if not spec:
+        return list(range(1, total + 1))
+    picked: set[int] = set()
+    for part in spec.split(","):
+        part = part.strip()
+        if not part:
+            continue
+        if "-" in part:
+            bits = part.split("-", 1)
+            try:
+                start, end = int(bits[0]), int(bits[1])
+            except ValueError:
+                return None
+            if start > end:
+                start, end = end, start
+            picked.update(range(start, end + 1))
+        else:
+            try:
+                picked.add(int(part))
+            except ValueError:
+                return None
+    if not picked or any(n < 1 or n > total for n in picked):
+        return None
+    return sorted(picked)
+
+
+def choose_playlist_range(total: int) -> list[int] | None:
+    """Prompt CLI: pilih sebagian item playlist atau semua.
+
+    Return daftar nomor terpilih; None bila user memilih kembali ('k'/'0').
+    """
+    print(f"\n  Playlist berisi {total} video. Pilih yang mau diunduh:")
+    print("    • Kosongkan (Enter)          → SEMUA video")
+    print("    • Contoh rentang             → 5-10")
+    print("    • Contoh pilih beberapa      → 1,3,7")
+    print("    • Campuran                   → 2-4,9,11-12")
+    while True:
+        answer = input("  Nomor video: ").strip()
+        if is_back(answer):
+            return None
+        picked = parse_playlist_range(answer, total)
+        if picked is None:
+            print(f"  ✖ Format tidak valid. Masukkan nomor 1-{total}, "
+                  "mis. '5-10' atau '1,3,7'. (k/0 untuk kembali)")
+            continue
+        if len(picked) == total:
+            print(f"  ✔ Semua {total} video akan diunduh.")
+        else:
+            print(f"  ✔ {len(picked)} dari {total} video akan diunduh "
+                  f"(item: {', '.join(map(str, picked[:15]))}"
+                  f"{'…' if len(picked) > 15 else ''}).")
+        return picked
+
+
 def choose_resolution() -> str | None:
     """Menu pilih resolusi VIDEO, default 720p. None = kembali ke pemanggil.
 
@@ -512,26 +714,88 @@ def choose_resolution() -> str | None:
         print("  ✖ Pilihan tidak valid. Coba lagi.")
 
 
-def choose_format() -> str | None:
-    """Pilih FORMAT dulu: Video (lanjut resolusi) atau Audio MP3.
+# Pilihan audio CLI — parity dgn dropdown GUI (AUDIO_CODEC_MAP/audio quality).
+CLI_AUDIO_CODECS = [
+    ("1", "MP3", "mp3"),
+    ("2", "M4A (AAC)", "m4a"),
+    ("3", "Opus", "opus"),
+    ("4", "FLAC (lossless)", "flac"),
+]
+CLI_AUDIO_QUALITIES = [
+    ("1", "320 kbps", "320"),
+    ("2", "256 kbps", "256"),
+    ("3", "192 kbps", "192"),
+    ("4", "128 kbps", "128"),
+    ("5", "VBR q0 (terbaik)", "0"),
+    ("6", "VBR q2 (rekomendasi)", "2"),
+]
 
-    Return string format yt-dlp; None = user memilih kembali ke menu utama.
+
+def choose_audio_options() -> dict:
+    """Sub-menu opsi audio CLI — parity dgn GUI.
+
+    Default Enter: MP3 192 kbps, tanpa normalisasi, stereo (asli).
+    Return kwargs utk download_video (audio_codec/audio_quality/
+    audio_normalize/audio_channels).
+    """
+    print("\n  Format audio:")
+    for key, label, _codec in CLI_AUDIO_CODECS:
+        print(f"    [{key}] {label}")
+    print("    (Enter = MP3)")
+    choice = input("  Pilihan [1]: ").strip()
+    codec = next((c for k, _l, c in CLI_AUDIO_CODECS if k == choice), "mp3")
+
+    print("\n  Kualitas:")
+    for key, label, _q in CLI_AUDIO_QUALITIES:
+        print(f"    [{key}] {label}")
+    print("    (Enter = 192 kbps)")
+    choice = input("  Pilihan [3]: ").strip()
+    quality = next((q for k, _l, q in CLI_AUDIO_QUALITIES if k == choice), "192")
+
+    yn = input("  Normalisasi volume (loudnorm)? [y/N]: ").strip().lower()
+    normalize = yn in ("y", "yes")
+
+    print("\n  Channel:")
+    print("    [1] Stereo (asli)   ← default (Enter)")
+    print("    [2] Mono")
+    ch = input("  Pilihan [1]: ").strip()
+    channels = "mono" if ch == "2" else "normal"
+
+    # Video multi-audio (multi-bahasa): kode bahasa track, kosong = asli.
+    # Track bahasa itu tak ada, yt-dlp jatuh ke track default.
+    lang = input(
+        "  Kode bahasa track audio (kosong = asli, mis. en/ja): ").strip().lower()
+
+    return {
+        "audio_codec": codec,
+        "audio_quality": quality,
+        "audio_normalize": normalize,
+        "audio_channels": channels,
+        "audio_lang": lang or None,
+    }
+
+
+def choose_format() -> tuple[str, dict] | None:
+    """Pilih FORMAT: Video (lanjut resolusi) atau Audio (opsi bisa dipilih).
+
+    Return (fmt, audio_opts) — audio_opts {} utk video; None = user kembali
+    ke menu utama.
     """
     while True:
         print("\n  Pilih format unduhan:")
         print("    [1] Video — pilih resolusi   ← default (Enter)")
-        print("    [2] Audio saja (MP3 192 kbps)")
+        print("    [2] Audio — codec/kualitas bisa dipilih (bawaan MP3 192)")
         print("    [0] Kembali ke menu utama   (atau ketik 'k')")
         choice = input("  Pilihan [1]: ").strip().lower()
         if not choice or choice == "1":
             res = choose_resolution()
             if res is None:
                 continue  # kembali ke pilihan format, bukan keluar
-            return res
+            return res, {}
         if is_back(choice):
             return None
         if choice == "2":
-            return AUDIO_FMT
+            return AUDIO_FMT, choose_audio_options()
         print("  ✖ Pilihan tidak valid. Coba lagi.")
 
 
@@ -800,9 +1064,71 @@ def build_outtmpl(index: int | None) -> str:
     return f"{index:02d}_%(title)s.%(ext)s"
 
 
+class UserCancel(Exception):
+    """Dilempar pemanggil (GUI) lewat progress hook utk membatalkan unduhan.
+
+    Tinggal di core supaya download_video bisa membedakannya dari error tak
+    terduga (cancel = berhenti senyap, bukan kegagalan unduhan).
+    """
+
+
+def audio_track_list(info: dict) -> list[dict]:
+    """Daftar track audio UNIK dari sebuah video (utk pemilih multi-audio).
+
+    Track dibedakan dari kombinasi (language, audio_track_name) — BUKAN
+    bahasa saja, karena dua track bisa berkode bahasa sama (audio asli vs
+    dubbing/audio deskripsi). Tiap track:
+      {"lang": <kode>, "name": <nama track>, "label": <teks dropdown>,
+       "format_ids": [<format_id, abr tertinggi dulu>]}
+    Selector per track memakai [format_id=...] — field terdokumentasi
+    README yt-dlp — supaya track dgn kode bahasa sama tetap bisa dipilih.
+    """
+    # abr per format_id utk pengurutan (kualitas terbaik dulu)
+    abr_by_id: dict[str, float] = {}
+    tracks: dict[tuple[str, str], dict] = {}
+    order: list[tuple[str, str]] = []
+    for f in info.get("formats") or []:
+        if f.get("vcodec") not in (None, "none"):
+            continue  # bukan format audio-saja
+        fid = str(f.get("format_id") or "")
+        if not fid:
+            continue
+        abr = f.get("abr") or f.get("tbr") or 0
+        if fid not in abr_by_id or abr > abr_by_id[fid]:
+            abr_by_id[fid] = abr
+        lang = str(f.get("language") or "")
+        name = str(f.get("audio_track_name") or "")
+        key = (lang, name.lower())
+        if key not in tracks:
+            tracks[key] = {"lang": lang, "name": name, "format_ids": []}
+            order.append(key)
+        if fid not in tracks[key]["format_ids"]:
+            tracks[key]["format_ids"].append(fid)
+
+    out: list[dict] = []
+    for key in order:
+        t = tracks[key]
+        t["format_ids"].sort(key=lambda i: abr_by_id.get(i, 0), reverse=True)
+        lang, name = t["lang"], t["name"]
+        label = " — ".join(b for b in (lang or "asli", name) if b) or "asli"
+        # Jaga label unik di dropdown (dua track dgn tampilan sama).
+        base, n = label, 2
+        while any(x["label"] == label for x in out):
+            label = f"{base} ({n})"
+            n += 1
+        t["label"] = label
+        out.append(t)
+    return out
+
+
 def download_video(
     url: str, out_dir: Path, index: int | None, fmt: str, progress_cb=None,
     audio_codec: str = "mp3", audio_quality: str = "192",
+    audio_normalize: bool = False, audio_channels: str = "normal",
+    audio_tags: bool = False, audio_lang: str | None = None,
+    audio_track_ids: list[str] | None = None,
+    cookies_from_browser: str | None = None,
+    result: dict | None = None,
 ) -> bool:
     """Unduh SATU video. index=None untuk video tunggal (tanpa prefix NN).
 
@@ -811,6 +1137,19 @@ def download_video(
     audio_codec/audio_quality: utk fmt audio (FFmpegExtractAudio) — codec
     mp3/m4a/opus/vorbis/flac/alac/wav; quality angka >=10 = bitrate kbps,
     0-9 = VBR -q:a (0 terbaik).
+    audio_normalize: normalisasi volume ffmpeg loudnorm (EBU R128, -16 LUFS).
+    audio_channels: 'normal' (asli) atau 'mono' (gabung kanal jadi satu).
+    audio_tags: tanam metadata (judul/artist/uploader) + cover art thumbnail.
+    audio_lang: kode bahasa track audio (mis. 'en'/'ja') utk video
+    multi-audio; None = track default/asli. Track bahasa itu tak ada, jatuh
+    ke default (fallback di selector).
+    audio_track_ids: format_id PERSIS track audio terpilih (dari
+    audio_track_list) — lebih presisi dari audio_lang karena dua track bisa
+    berkode bahasa sama (asli vs dubbing). Diutamakan di atas audio_lang.
+    cookies_from_browser: nama browser ('chrome'/'edge'/'firefox'/...) utk
+    ambil cookies — perlu untuk video age-restricted/butuh login. None = tamu.
+    result: dict opsional (out-param) — diisi saat sukses dengan
+    {"info": <info yt-dlp final>, "path": <path file hasil relatif>}.
 
     progress_cb menerima DUA jenis dict (bedakan lewat kunci "kind"):
       {"kind": "download", ...} — progres unduhan mentah yt-dlp
@@ -819,11 +1158,47 @@ def download_video(
     """
     import yt_dlp
 
+    is_audio = fmt == AUDIO_FMT
+    if is_audio:
+        # Batas kualitas SUMBER: pilih 128 kbps tak perlu mengunduh stream
+        # audio terbesar YouTube. VBR (0-9) dan lossless tidak dibatasi.
+        # (Tidak berlaku saat track PERSIS dipilih — batas bisa menyingkirkan
+        # track yang dimaksud.)
+        q = str(audio_quality)
+        cap = (f"[abr<={q}]" if q.isdigit() and int(q) >= 10 else "")
+        if audio_track_ids:
+            # Track spesifik: coba tiap format_id-nya, lalu fallback default.
+            # Field 'format_id' terdokumentasi sbg field filter README yt-dlp.
+            sel = "/".join(
+                f"bestaudio[format_id={fid}]" for fid in audio_track_ids)
+            fmt = f"{sel}/bestaudio/best"
+        else:
+            # Filter bahasa track audio (field 'language' — README yt-dlp).
+            # Fallback berjenjang: bahasa itu (dengan/tanpa batas abr) -> default.
+            lang = f"[lang^={audio_lang}]" if audio_lang else ""
+            if lang:
+                fmt = f"bestaudio{lang}{cap}/bestaudio{lang}/bestaudio/best"
+            elif cap:
+                fmt = f"bestaudio{cap}/bestaudio/best"
+
+    # Jejak fase terakhir utk pembersihan saat cancel: nama file yang terakhir
+    # diunduh + apakah ffmpeg sedang memprosesnya (ekstrak belum selesai).
+    state: dict = {"last_file": None, "pp_started": False, "pp_finished": True}
+
     def _route(d: dict) -> None:
         """Tandai jenis event supaya pemanggil bisa membedakan fase unduh vs ffmpeg."""
+        state["last_file"] = d.get("filename")
         if progress_cb is None:
             return
         progress_cb({**d, "kind": "download"})
+
+    def _pp_route(d: dict) -> None:
+        """Pantau fase ffmpeg (mulai/selesai) utk deteksi cancel di tengah ekstrak."""
+        if d.get("kind") == "postprocess":
+            state["pp_started"] = True
+            state["pp_finished"] = d.get("status") == "finished"
+        if progress_cb is not None:
+            progress_cb(d)
 
     opts: dict = {
         "format": fmt,
@@ -835,13 +1210,19 @@ def download_video(
         "progress_hooks": [make_progress_hook(_route if progress_cb else None)],
         # Fase ffmpeg (merge/ekstrak) tidak melaporkan persen — hook ini
         # memberi tahu kapan fase itu mulai/selesai (GUI & CLI sama-sama pakai).
-        "postprocessor_hooks": [make_pp_hook(progress_cb)],
+        "postprocessor_hooks": [
+            make_pp_hook(_pp_route if progress_cb is not None else None)
+        ],
     }
+    if cookies_from_browser:
+        # Ambil cookies dari profil browser (age-restricted / butuh login).
+        # API tervalidasi Context7: tuple (nama_browser,) — mis. ('chrome',).
+        opts["cookiesfrombrowser"] = (cookies_from_browser,)
     loc = yt_dlp_ffmpeg_location()
     if loc:
         # Beri tahu yt-dlp lokasi ffmpeg/ffprobe portable agar tidak perlu PATH
         opts["ffmpeg_location"] = loc
-    if fmt == AUDIO_FMT:
+    if is_audio:
         opts["postprocessors"] = [
             {
                 "key": "FFmpegExtractAudio",
@@ -849,12 +1230,36 @@ def download_video(
                 "preferredquality": audio_quality,
             }
         ]
+        extra_args: list[str] = []
+        if audio_normalize:
+            # EBU R128 loudnorm — target -16 LUFS (standar umum streaming),
+            # true peak -1.5 dB, LRA 11. Diterapkan saat re-encode ekstrak.
+            extra_args += ["-af", "loudnorm=I=-16:TP=-1.5:LRA=11"]
+        if audio_channels == "mono":
+            extra_args += ["-ac", "1"]
+        if extra_args:
+            # Key 'extractaudio' = nama postprocessor (case-insensitive):
+            # args hanya menyentuh langkah ekstrak audio, tanpa double-encode.
+            opts["postprocessor_args"] = {"extractaudio": extra_args}
+        if audio_tags:
+            # Metadata (judul/artist/uploader) + cover art dari thumbnail.
+            # EmbedThumbnail menanam & menghapus file thumbnail sementara.
+            opts["writethumbnail"] = True
+            opts["postprocessors"] += [
+                {"key": "FFmpegMetadata", "add_metadata": True},
+                {"key": "EmbedThumbnail"},
+            ]
     else:
         # Merge video+audio jadi satu file mp4 (DASH/1080p+ butuh merge)
         opts["merge_output_format"] = "mp4"
     try:
         with yt_dlp.YoutubeDL(opts) as ydl:
-            ydl.download([url])
+            # extract_info (bukan download()) agar info final — sesudah semua
+            # postprocessor (merge/ekstrak) — bisa dibaca untuk path hasil.
+            info = ydl.extract_info(url, download=True)
+        if result is not None:
+            result["info"] = info
+            result["path"] = result_path(info, out_dir)
         if progress_cb is not None:
             # Kunci progres di 100%: jumlah stream yt-dlp tidak selalu bisa
             # diperkirakan dari selector format, jadi bar tak boleh bergantung
@@ -864,6 +1269,19 @@ def download_video(
     except yt_dlp.utils.DownloadError as exc:
         # Kegagalan normal unduhan (video privat/terhapus/tidak ada format) -> skip
         print(f"\n  ✖ Gagal mengunduh: {exc}")
+        return False
+    except UserCancel:
+        # Cancel user lewat progress hook (GUI) — bukan error: berhenti senyap.
+        # Cancel di tengah ekstrak audio menyisakan file sumber yang sudah utuh
+        # (mis. .webm) tanpa hasil konversinya — buang supaya tidak jadi sampah.
+        # (.part file sengaja disisa utk resume yt-dlp saat diunduh ulang.)
+        # Catatan: fmt sudah diubah dgn batas abr — pakai flag is_audio.
+        if (is_audio and state["pp_started"] and not state["pp_finished"]
+                and state["last_file"]):
+            try:
+                Path(state["last_file"]).unlink(missing_ok=True)
+            except OSError:
+                pass
         return False
     except Exception as exc:  # noqa: BLE001 - error tak terduga tetap diteruskan ke loop
         print(f"\n  ✖ Error tak terduga: {exc}")
@@ -948,17 +1366,19 @@ def run_single_download(url: str) -> None:
     meta_str = f" ({' · '.join(meta_bits)})" if meta_bits else ""
     print(f"\n  🎬 Video ditemukan: \"{title}\"{meta_str}")
 
-    fmt = choose_format()
-    if fmt is None:
+    picked = choose_format()
+    if picked is None:
         print("  Kembali ke menu utama...")
         return
+    fmt, audio_opts = picked
 
     warn_ffmpeg_missing(fmt)
 
     out_dir = DOWNLOADS_DIR
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    label = "audio MP3" if fmt == AUDIO_FMT else "video"
+    label = f"audio {audio_opts.get('audio_codec', 'mp3')}" \
+        if fmt == AUDIO_FMT else "video"
     confirm = ask_continue(f"  Lanjut unduh {label} \"{title}\" ke \"{out_dir}\"?")
     if confirm is None or not confirm:
         print("  Dibatalkan. Kembali ke menu utama...")
@@ -971,7 +1391,9 @@ def run_single_download(url: str) -> None:
 
     print("\n  🚀 Mengunduh...")
     start = time.time()
-    success = download_video(video_url, out_dir, None, fmt)
+    result: dict = {}
+    success = download_video(
+        video_url, out_dir, None, fmt, result=result, **audio_opts)
     elapsed = time.time() - start
 
     log_line(f"SINGLE | {'OK' if success else 'GAGAL'} | {title} | {url}")
@@ -981,12 +1403,27 @@ def run_single_download(url: str) -> None:
         remove_failed_entry(failed_store, url)
         remove_failed_entry(failed_store, video_url)
         save_failed(failed_store)
+        # Catat ke riwayat unduhan sukses
+        history = load_history()
+        add_history_entry(
+            history, title, url, result.get("path") or str(out_dir),
+            kind="single", fmt=fmt,
+            **({"acodec": audio_opts.get("audio_codec"),
+                "aquality": audio_opts.get("audio_quality")}
+               if fmt == AUDIO_FMT else {}),
+        )
+        save_history(history)
         print("\n" + "=" * 44)
         print(f"  ✅ Selesai dalam {format_duration(elapsed)}")
         print(f"  📁 Hasil tersimpan di: {out_dir}")
         print("=" * 44)
     else:
-        add_failed_entry(failed_store, "", 0, title, url, fmt, kind="single")
+        add_failed_entry(
+            failed_store, "", 0, title, url, fmt, kind="single",
+            **({"acodec": audio_opts.get("audio_codec"),
+                "aquality": audio_opts.get("audio_quality")}
+               if fmt == AUDIO_FMT else {}),
+        )
         save_failed(failed_store)
         print("\n" + "=" * 44)
         print("  ✖ Video gagal diunduh dan sudah dicatat ke daftar gagal.")
@@ -1010,10 +1447,17 @@ def run_playlist_download(url: str) -> None:
 
     print(f"\n  📂 Playlist \"{playlist_title}\" berisi {len(entries)} video.")
 
-    fmt = choose_format()
-    if fmt is None:
+    picked = choose_playlist_range(len(entries))
+    if picked is None:
         print("  Kembali ke menu utama...")
         return
+    entries = [(i, entries[i - 1]) for i in picked]  # (nomor asli, entri)
+
+    picked = choose_format()
+    if picked is None:
+        print("  Kembali ke menu utama...")
+        return
+    fmt, audio_opts = picked
 
     warn_ffmpeg_missing(fmt)
 
@@ -1031,27 +1475,43 @@ def run_playlist_download(url: str) -> None:
     ok_count, fail_count = 0, 0
     failed_list: list[str] = []
     failed_store = load_failed()
+    history = load_history()
 
-    for i, entry in enumerate(entries, start=1):
+    for seq, (i, entry) in enumerate(entries, start=1):
         video_id = entry.get("id")
         if not video_id:
-            print(f"\n  [{i}/{len(entries)}] ⚠️ Video tidak tersedia (di-skip).")
+            print(f"\n  [{seq}/{len(entries)}] ⚠️ Video tidak tersedia (di-skip).")
             fail_count += 1
-            log_line(f"{playlist_title} | {i}/{len(entries)} | GAGAL | (no id)")
+            log_line(f"{playlist_title} | {seq}/{len(entries)} | GAGAL | (no id)")
             continue
         title = entry.get("title") or f"video-{video_id}"
-        print(f"\n  [{i}/{len(entries)}] 📥 {title}")
+        print(f"\n  [{seq}/{len(entries)}] 📥 {title}")
         video_url = f"https://www.youtube.com/watch?v={video_id}"
-        success = download_video(video_url, out_dir, i, fmt)
+        result: dict = {}
+        success = download_video(
+            video_url, out_dir, i, fmt, result=result, **audio_opts)
         if success:
             ok_count += 1
             remove_failed_entry(failed_store, video_url)
+            add_history_entry(
+                history, title, video_url, result.get("path") or str(out_dir),
+                kind="playlist", fmt=fmt,
+                **({"acodec": audio_opts.get("audio_codec"),
+                    "aquality": audio_opts.get("audio_quality")}
+                   if fmt == AUDIO_FMT else {}),
+            )
         else:
             fail_count += 1
             failed_list.append(f"{i}. {title}")
-            add_failed_entry(failed_store, playlist_title, i, title, video_url, fmt)
+            add_failed_entry(
+                failed_store, playlist_title, i, title, video_url, fmt,
+                **({"acodec": audio_opts.get("audio_codec"),
+                    "aquality": audio_opts.get("audio_quality")}
+                   if fmt == AUDIO_FMT else {}),
+            )
         log_line(f"{playlist_title} | {i}/{len(entries)} | {'OK' if success else 'GAGAL'} | {title} | {video_url}")
     save_failed(failed_store)
+    save_history(history)
 
     elapsed = time.time() - start
     print("\n" + "=" * 44)
@@ -1174,6 +1634,7 @@ def retry_failed() -> None:
     ok_count, fail_count = 0, 0
     success_urls: set[str] = set()
     still_failed: list[dict] = []
+    history = load_history()
 
     for entry in selected_entries:
         title = entry.get("title") or "?"
@@ -1190,14 +1651,30 @@ def retry_failed() -> None:
         out_dir.mkdir(parents=True, exist_ok=True)
         print(f"\n  🔄 {title}")
         success = False
+        result: dict = {}
+        # Entri audio menyimpan codec/kualitas asalnya — pertahankan saat
+        # unduh ulang, jangan jatuh ke default MP3 192.
+        acodec = entry.get("acodec")
+        aquality = entry.get("aquality")
+        audio_kwargs = (
+            {"audio_codec": acodec, "audio_quality": aquality}
+            if fmt == AUDIO_FMT and acodec else {}
+        )
         for attempt in range(1, MAX_RETRIES + 1):
             print(f"    Percobaan {attempt}/{MAX_RETRIES}...")
-            if download_video(url, out_dir, dl_index, fmt):
+            if download_video(
+                    url, out_dir, dl_index, fmt, result=result, **audio_kwargs):
                 success = True
                 break
         if success:
             ok_count += 1
             success_urls.add(url)
+            add_history_entry(
+                history, title, url, result.get("path") or str(out_dir),
+                kind=kind, fmt=fmt,
+                **({"acodec": acodec, "aquality": aquality}
+                   if fmt == AUDIO_FMT and acodec else {}),
+            )
             log_line(f"UNDUH-ULANG | OK | {title} | {url}")
         else:
             fail_count += 1
@@ -1207,6 +1684,7 @@ def retry_failed() -> None:
     # Simpan ulang daftar gagal: hapus yang berhasil, pertahankan sisanya
     failed_list[:] = [e for e in failed_list if e.get("url") not in success_urls]
     save_failed(failed_list)
+    save_history(history)
 
     elapsed = time.time() - start
     print("\n" + "=" * 44)
@@ -1348,7 +1826,16 @@ def main() -> None:
         action="store_true",
         help="Pintasan menu 3: hapus prasyarat (script tetap ada)",
     )
+    parser.add_argument(
+        "--no-ipv4",
+        action="store_true",
+        help="Jangan paksa IPv4 (pakai bila jaringan hanya menyediakan IPv6)",
+    )
     args = parser.parse_args()
+
+    # Perbaikan WARP: paksa IPv4 sebelum request jaringan pertama.
+    if not args.no_ipv4:
+        enable_force_ipv4()
 
     if args.setup:
         setup_prereqs()

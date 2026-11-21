@@ -17,6 +17,8 @@ yt=download/
 ├── README.md               ← ringkasan project & mulai cepat
 ├── CHANGELOG.md            ← riwayat perubahan per versi
 ├── .gitignore              ← pengecualian artefak runtime & Python
+├── assets/                 ← icon aplikasi (yt-download.ico, icon.png)
+├── scripts/make_icon.py    ← generator icon (Pillow)
 ├── docs/                   ← dokumentasi (Diátaxis)
 │   ├── index.md
 │   ├── tutorial/           ← pembelajaran dari nol
@@ -29,7 +31,9 @@ yt=download/
 ├── log/download.log        ← log harian (baris per kejadian)
 ├── tools/ffmpeg/           ← ffmpeg + ffprobe portable (Windows, auto-download)
 ├── prereq-state.json       ← manifest prasyarat yang diinstall script
-└── failed-videos.json      ← daftar video gagal (untuk unduh ulang)
+├── failed-videos.json      ← daftar video gagal (untuk unduh ulang)
+├── history.json            ← riwayat unduhan sukses (tab ✅ Riwayat Unduhan)
+└── settings.json           ← preferensi GUI tersimpan (resolusi/audio/dll)
 ```
 
 > Folder & file **runtime** dibuat otomatis oleh script saat pertama dipakai.
@@ -61,10 +65,12 @@ Satu baris per kejadian, berawalan timestamp `[YYYY-MM-DD HH:MM:SS]`:
 | `QUEUE \| SINGLE \| OK \| <judul> \| <url>` | Item queue (video tunggal) berhasil |
 | `<playlist> \| <i>/<n> \| OK \| <judul> \| <url>` | Video ke-i playlist berhasil |
 | `<playlist> \| <i>/<n> \| GAGAL \| (no id)` | Entri playlist tanpa id — dilewati |
-| `UNDUH-ULANG \| OK \| <judul> \| <url>` | Unduh ulang berhasil |
+| `UNDUH-ULANG \| OK \| <judul> \| <url>` | Unduh ulang (dari riwayat gagal) berhasil |
 | `UNDUH-ULANG \| GAGAL (3x) \| <judul> \| <url>` | Unduh ulang gagal setelah 3 percobaan |
+| `UNDUH-ULANG-RIWAYAT \| OK\|GAGAL \| <judul> \| <url>` | Unduh ulang dari tab Riwayat Unduhan (format bisa berbeda) |
 | `UPDATE-YTDLP \| <lama> -> <baru>` | Update yt-dlp dijalankan |
 | `BERSIH-RIWAYAT \| <n> entri riwayat gagal dihapus` | Riwayat gagal dibersihkan |
+| `BERSIH-RIWAYAT-SUKSES \| <n> entri riwayat unduhan dihapus` | Riwayat unduhan sukses dibersihkan |
 
 ## Skema `failed-videos.json`
 
@@ -104,8 +110,57 @@ hanya menghapus miliknya sendiri:
 { "installed": { "ytdlp": true, "ffmpeg": true } }
 ```
 
+## Skema `history.json`
+
+Riwayat unduhan **sukses** (terbaru di depan, maks 500 entri — yang terlama
+dibuang otomatis). Dipakai tab **✅ Riwayat Unduhan**:
+
+```json
+[
+  {
+    "title": "Judul Video",
+    "url": "https://www.youtube.com/watch?v=...",
+    "path": "downloads\\Judul Video.mp4",
+    "kind": "single",
+    "fmt": "bestvideo[height<=720]+bestaudio/best[height<=720]/best",
+    "time": "2026-10-03 14:22:01",
+    "acodec": "mp3",
+    "aquality": "192"
+  }
+]
+```
+
+| Field | Keterangan |
+|---|---|
+| `title` | Judul video/audio |
+| `url` | URL sumber |
+| `path` | Path file hasil, **relatif ke folder project** bila memungkinkan |
+| `kind` | `"single"` (tanpa prefix) atau `"playlist"` (prefix NN) |
+| `fmt` | Selector format yt-dlp yang dipakai |
+| `time` | Waktu unduhan selesai (`YYYY-MM-DD HH:MM:SS`) |
+| `acodec` / `aquality` | *(opsional)* codec & kualitas audio — hanya untuk unduhan audio |
+
+## Skema `settings.json`
+
+Preferensi GUI yang tersimpan antar sesi (dibuat oleh `yt_gui.py`):
+
+```json
+{
+  "resolution": "720p",
+  "fmt": "video",
+  "audio_codec": "MP3",
+  "audio_quality": "192 kbps (bawaan)",
+  "queue_delay": "10",
+  "cookies": "Tidak ada"
+}
+```
+
+Menghapus file ini aman — GUI kembali memakai nilai bawaan.
+
 ## Yang tidak boleh di-commit
 
 `.gitignore` mengecualikan: `downloads/`, `log/`, `tools/`,
-`prereq-state.json`, `failed-videos.json`, `__pycache__/`, `.zcode/`.
+`prereq-state.json`, `failed-videos.json`, `history.json`, `settings.json`,
+`__pycache__/`, `.zcode/`.
 Semua itu artefak lokal — bukan bagian distribusi.
+(Icon di `assets/` **ikut** di-commit — bagian distribusi.)

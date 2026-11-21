@@ -8,6 +8,128 @@ dan project ini menggunakan penomoran versi bergaya
 (modifikasi: urutan fitur dalam satu versi, tanpa jaminan kompatibilitas API
 publik karena ini aplikasi akhir, bukan library).
 
+## [2.4] - 2026-11-08
+
+Rilis fitur audio lengkap (normalisasi volume, channel, metadata & cover art,
+pause) + perbaikan 14 bug.
+
+### Added
+
+- **Normalisasi volume (Loudnorm)** — opsi `Volume → Normalisasi (Loudnorm)`
+  di baris audio: hasil audio diseragamkan ke -16 LUFS (EBU R128, true peak
+  -1.5 dB) via filter `loudnorm` ffmpeg saat ekstrak audio (tanpa
+  double-encode). Tersedia di GUI dan CLI.
+- **Pilihan channel Stereo/Mono** — opsi `Channel → Mono` menggabungkan
+  kanal kiri-kanan (`-ac 1`); bawaan Stereo (asli). GUI dan CLI.
+- **Metadata & cover art** — checkbox di baris audio: menanam tag
+  judul/artist/uploader (`FFmpegMetadata`) dan thumbnail sebagai cover art
+  (`EmbedThumbnail`) ke file hasil (MP3/M4A/Opus/FLAC/dll.).
+- **Batas kualitas sumber audio** — saat bitrate CBR dipilih (mis. 128 kbps),
+  stream sumber otomatis dibatasi `bestaudio[abr<=N]` sehingga tidak
+  mengunduh stream terbesar yang ujungnya dibuang saat konversi.
+- **Pause (jeda) kooperatif** — tombol **⏸ Jeda / ▶ Lanjut** di samping
+  Batalkan: berhenti di antara potongan file, antar video playlist, antar
+  item queue, dan saat countdown jeda anti-bot (yt-dlp tidak mendukung pause
+  mid-chunk). Bisa dibatalkan saat dijeda.
+- **CLI parity audio** — menu CLI kini punya submenu format audio
+  (MP3/M4A/Opus/FLAC), kualitas (320/256/192/128/VBR q0/q2), normalisasi
+  volume, dan channel — sebelumnya hardcoded MP3 192 kbps.
+- **Pilih bahasa track audio (video multi-audio)** — dropdown `Bahasa` di
+  baris audio (terisi otomatis dari hasil Cek Info, bawaan `Asli (auto)`)
+  memilih track audio tertentu pada video multi-bahasa. Track dibedakan per
+  kombinasi bahasa + nama track (`audio_track_name`) dan dipilih lewat
+  `format_id` persis — dua track berkode bahasa sama (asli vs dubbing)
+  tetap bisa dibedakan; fallback ke track default bila track hilang. CLI
+  menyediakan prompt kode bahasa yang sama.
+- Setelan `volume`, `channels`, `audio_tags` tersimpan di `settings.json`.
+
+### Fixed
+
+- **Kritikal: dropdown audio tak terlihat** — baris opsi audio (codec +
+  kualitas/bitrate) bertabrakan grid dengan baris jaringan pada row yang
+  sama di kartu unduhan sehingga tertutup dan tak bisa diklik. Baris kartu
+  dinomori ulang.
+- Menutup aplikasi saat proses berjalan kini benar-benar membatalkan worker;
+  riwayat unduhan/kegagalan sesi itu tidak lagi hilang.
+- Worker yang crash di tengah queue/playlist/retry kini tetap menyimpan
+  history & daftar gagal yang sudah terkumpul (flush `finally`).
+- Unduh ulang lewat CLI tidak lagi mengubah codec/kualitas audio (sebelumnya
+  selalu jatuh ke MP3 192); entri gagal duplikat kini diperbarui, bukan diabaikan.
+- Pembatalan tidak lagi tercetak sebagai "error tak terduga" + traceback;
+  file sumber yang sudah utuh tapi tertinggal saat cancel di tengah ekstrak
+  audio ikut dibersihkan (`.part` disisakan untuk resume).
+- Item queue berupa playlist kosong/tidak terbaca kini dihitung gagal (bukan
+  sukses kosong); item yang dibatalkan user tidak lagi dicatat gagal.
+- Pembacaan widget cookies dari worker thread (unduh ulang riwayat) dipindah
+  ke main thread — mencegah error `main thread is not in main loop`.
+- Pilihan cakupan (playlist) tidak lagi bocor ke URL berikutnya; `input()`
+  di jalankan update yt-dlp dihapus (bisa memblokir worker selamanya).
+- Video sukses yang sempat di-cancel di ekor proses tetap masuk riwayat;
+  teks summary tidak lagi langsung tertimpa "Siap."; tombol Bersihkan
+  Tampilan dinonaktifkan saat sibuk; slot playlist tanpa id tetap memajukan
+  bar progres; log untuk entri queue tanpa id.
+
+## [2.3] - 2026-10-03
+
+Rilis fitur: icon aplikasi, riwayat unduhan sukses, pemilih rentang playlist,
+cookies browser, persistensi settings, clipboard pintar & notifikasi.
+
+### Added
+
+- **Unduh ulang dari riwayat (format bebas)** — di tab ✅ Riwayat Unduhan,
+  centang entri → **⬇ Unduh ulang** → dialog pilih format: video (resolusi
+  apa pun) atau audio (MP3/M4A/Opus/FLAC + kualitas). Format boleh BEDA dari
+  unduhan aslinya — mis. video MP4 yang sudah diunduh bisa dibuat versi MP3.
+  Hasilnya tercatat sebagai entri baru di riwayat.
+- **Tambah ke Queue dari riwayat** — centang entri (bisa banyak) →
+  **➕ Tambah ke Queue**: URL masuk kembali ke queue tanpa paste ulang,
+  memakai format terakhir yang tercatat. Duplikat otomatis dilewati.
+- **📋 Salin Link dari riwayat** — centang entri (bisa banyak) → salin URL
+  ke clipboard (satu link per baris) — siap ditempel ke chat/catatan/kolom
+  URL lain tanpa membuka ulang halaman YouTube.
+- Riwayat kini **multi-pilih (checkbox)**; tombol Buka File/Folder aktif saat
+  tepat 1 entri dipilih; Salin Link/Unduh ulang/Tambah ke Queue menerima
+  banyak entri sekaligus.
+- **Icon aplikasi** — `assets/yt-download.ico` (multi-resolusi 16–256 px)
+  + generator `scripts/make_icon.py` (Pillow). Icon tampil di taskbar Windows,
+  bukan lagi logo Python bawaan.
+- **Tab ✅ Riwayat Unduhan (sukses)** — daftar video/audio yang berhasil
+  diunduh (judul, waktu, tipe, path) dengan tombol **📂 Buka File** /
+  **📁 Buka Folder** / **🗑 Bersihkan riwayat**. Disimpan di `history.json`
+  (maks 500 entri, terbaru di depan).
+- **Pemilih rentang playlist** — sebelum mengunduh playlist, pilih sebagian
+  item saja: `5-10` (rentang), `1,3,7` (beberapa), `2-4,9,11-12` (campuran),
+  atau kosong = semua. Berlaku di GUI (dialog) & CLI (prompt).
+- **🍪 Cookies browser** — dropdown di GUI untuk memakai cookies login dari
+  Chrome/Edge/Firefox/Brave/Opera/Vivaldi; perlu untuk video age-restricted
+  atau yang butuh akun.
+- **Persistensi settings** — preferensi GUI (resolusi, format, codec/kualitas
+  audio, jeda queue, cookies) tersimpan di `settings.json` dan dipulihkan
+  otomatis saat aplikasi dibuka lagi.
+- **Clipboard pintar** — tombol **📋 Paste** + deteksi otomatis: saat jendela
+  kembali fokus dan kolom URL kosong, URL YouTube di clipboard langsung diisi.
+- **Notifikasi ringan** — saat unduhan selesai & jendela tidak fokus:
+  bell + flash taskbar + prefix ✅/❌ di judul (tanpa dependency baru).
+
+### Changed
+
+- `download_video()` bertambah param opsional `cookies_from_browser` (tuple
+  browser utk yt-dlp) & `result` (out-param berisi info + path file hasil).
+- Unduhan memakai `extract_info(download=True)` — info final (setelah
+  merge/ekstrak ffmpeg) dipakai mencatat path hasil ke riwayat.
+- `.gitignore` menambah `history.json` & `settings.json` (artefak runtime).
+
+### Fixed
+
+- Konsistensi log playlist saat memakai rentang: nomor urut log mengikuti
+  urutan unduhan (`seq`), bukan posisi asli di playlist.
+- **Icon taskbar Windows** — window masih tampil dengan icon Python bawaan
+  karena (a) taskbar mengelompokkan window ke grup `pythonw.exe` dan
+  (b) entri ICO tersimpan sebagai PNG-compressed yang tidak dibaca Tk/taskbar.
+  Fix: `SetCurrentProcessExplicitAppUserModelID` (ctypes, dipanggil sebelum
+  window dibuat) + ICO disimpan dengan entri **BMP** (`bitmap_format="bmp"`)
+  + icon dipasang ulang setelah window ter-map.
+
 ## [2.2] - 2026-09-06
 
 Rilis GUI: antarmuka grafis penuh + Queue unduhan + kualitas audio.
@@ -106,6 +228,7 @@ Rilis besar: dukungan video tunggal + MP3 jalur utama + launcher .bat
 Versi awal (`download_playlist.py`) — unduh playlist serial, auto-install
 prasyarat, retry gagal, log harian, menu interaktif CLI.
 
+[2.3]: https://github.com/annayanami19/yt-downloader/compare/v2.2...v2.3
 [2.2]: https://github.com/annayanami19/yt-downloader/compare/v2.1...v2.2
 [2.1]: https://github.com/annayanami19/yt-downloader/compare/v2.0...v2.1
 [2.0]: https://github.com/annayanami19/yt-downloader/compare/v1.0...v2.0

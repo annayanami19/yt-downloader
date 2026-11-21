@@ -26,7 +26,8 @@ dijaga adalah **format data lokal** (`failed-videos.json`,
 | v1.0 | 2026-08-23 | `download_playlist.py` — unduh playlist |
 | v2.0 | 2026-08-24 | `yt_download.py` — video tunggal + MP3 + launcher |
 | v2.1 | 2026-08-24 | Update yt-dlp + bersihkan riwayat gagal |
-| **v2.2** | 2026-09-06 | **GUI + Queue + jeda anti-bot + kualitas audio** |
+| v2.2 | 2026-09-06 | GUI + Queue + jeda anti-bot + kualitas audio |
+| **v2.3** | 2026-10-03 | **Icon + riwayat unduhan + rentang playlist + cookies + settings** |
 
 Detail perubahan per versi: [CHANGELOG.md](../../CHANGELOG.md).
 

@@ -4,6 +4,8 @@ log/
 tools/
 prereq-state.json
 failed-videos.json
+history.json
+settings.json
 
 # --- Python ---
 __pycache__/

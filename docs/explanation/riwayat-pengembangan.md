@@ -17,6 +17,7 @@ Dokumen ini bernilai historis; untuk dokumentasi pemakaian lihat
 | **v2.1** | 2026-08-24 | Menu Update yt-dlp + Bersihkan riwayat gagal (lahir dari insiden 403) |
 | **v2.2** — GUI | 2026-09-06 | `yt_gui.py` + Queue + jeda anti-bot + kualitas audio |
 | Perapian repo | 2026-10-03 | Konsolidasi root jadi repo utama + dokumentasi Diátaxis + CHANGELOG |
+| **v2.3** — fitur lanjutan | 2026-10-03 | Icon aplikasi, riwayat unduhan, rentang playlist, cookies browser, settings, clipboard pintar, notifikasi |
 
 ## Baseline v1 — perilaku yang dipertahankan
 
@@ -109,6 +110,50 @@ tidak boleh regresi dan masih berlaku sampai sekarang:
 - Default tetap MP3 192 kbps (perilaku lama terjaga).
 - Opsi tersimpan di Queue & Riwayat Gagal (`acodec`/`aquality`).
 
+### F9 — Icon aplikasi (v2.3)
+
+- `scripts/make_icon.py` — generator icon dari kode (Pillow): rounded square
+  gradien hijau→biru + panah unduh putih + baki.
+- Output `assets/yt-download.ico` (16/24/32/48/64/128/256 px) + `icon.png`.
+- GUI memuat via `iconbitmap` + `iconphoto` (fallback aman bila file hilang).
+- Icon sebelumnya = bawaan Python/Tk (logo Python di taskbar).
+
+### F10 — Riwayat unduhan sukses (v2.3)
+
+- File `history.json` (maks 500 entri, terbaru di depan) — mencatat setiap
+  unduhan sukses: judul, URL, path hasil, tipe, format, waktu.
+- Tab **✅ Riwayat Unduhan** di GUI: Buka File / Buka Folder / Bersihkan.
+- Pencatatan dilakukan di pemanggil `download_video()` (CLI & GUI semua jalur:
+  single, playlist, retry, queue) agar konsisten.
+- Path file diambil dari info yt-dlp **final** (setelah merge/ekstrak ffmpeg)
+  — `download_video` kini memakai `extract_info(download=True)` dan mengisi
+  out-param `result`.
+
+### F11 — Pemilih rentang playlist (v2.3)
+
+- Sebelum mengunduh playlist: pilih item (kosong=semua, `5-10`, `1,3,7`,
+  campuran) — parser `parse_playlist_range()` di core dipakai CLI & GUI.
+- GUI: dialog `CTkInputDialog` dari worker (via event + response queue —
+  dialog Tk hanya boleh di main thread).
+- Nomor prefix file tetap posisi ASLI playlist (item 5 → `05_...`).
+
+### F12 — Cookies browser (v2.3)
+
+- Dropdown **🍪 Cookies** (Chrome/Edge/Firefox/Brave/Opera/Vivaldi) →
+  param `cookies_from_browser` di `download_video()` → opsi yt-dlp
+  `cookiesfrombrowser: (nama,)` (API tervalidasi Context7).
+- Perlu untuk video age-restricted/butuh login; error profil terkunci
+  ditangani dengan pesan jelas (tutup browser dulu).
+
+### F13 — Persistensi settings + clipboard pintar + notifikasi (v2.3)
+
+- `settings.json`: resolusi, format, codec/kualitas audio, jeda queue,
+  cookies — dimuat saat start, disimpan saat berubah & saat window ditutup.
+- Tombol **📋 Paste** + auto-isi URL YouTube dari clipboard saat jendela
+  kembali fokus (hanya bila kolom URL kosong & isi clipboard berubah).
+- Notifikasi ringan tanpa dependency baru: saat unduhan selesai & jendela
+  tidak fokus → bell + flash taskbar + prefix ✅/❌ di judul.
+
 ## Keputusan desain teknis penting
 
 ### DASH-first (hasil pengujian v2.0)
@@ -148,6 +193,9 @@ habis (Ctrl+Z/Ctrl+D/piped habis) keluar rapi tanpa traceback.
 > multi-video (kode alurnya baseline v1 yang tidak berubah, hanya swap ke
 > `choose_format()`). **v2.2 (GUI/Queue/kualitas audio): implementasi selesai
 > + `py_compile` lolos — menunggu uji manual user** (unduh nyata via GUI).
+> **v2.3 (icon/riwayat/rentang/cookies/settings): implementasi selesai —
+> smoke test headless lolos (instansiasi GUI, settings round-trip, history
+> API, parser rentang); menunggu uji manual user.**
 
 ## Insiden produksi: HTTP 403 massal (2026-08-24 02:06–02:09)
 

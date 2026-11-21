@@ -13,15 +13,25 @@ sekaligus — plus cara memakai jeda anti-bot dengan aman.
    dan jumlah video.
 3. Pastikan cakupan **📂 Seluruh playlist** terpilih.
 4. Pilih format/resolusi (berlaku untuk semua video di playlist).
-5. Klik **⬇ Mulai Unduh**.
+5. Klik **⬇ Mulai Unduh** — muncul dialog **pilih rentang video**:
+   - Kosongkan (Enter) → **semua** video
+   - `5-10` → hanya item 5 sampai 10
+   - `1,3,7` → hanya item 1, 3, dan 7
+   - `2-4,9,11-12` → campuran
+6. Klik OK → unduhan berjalan untuk item terpilih saja.
 
 Hasilnya masuk ke `downloads/<judul-playlist>/` dengan penomoran urut
-`01_<judul>.mp4`, `02_<judul>.mp4`, dst. Video diunduh **satu per satu
+`01_<judul>.mp4`, `02_<judul>.mp4`, dst. — **nomor mengikuti posisi asli di
+playlist**, jadi item 5 tetap bernama `05_...`. Video diunduh **satu per satu
 (serial)** — biarkan aplikasi terbuka sampai selesai.
 
 > 💡 URL halaman **watch yang membawa `list=`** (mis. kamu klik video dari
 > dalam playlist) akan ditanya: *Video ini saja* atau *Seluruh playlist* —
 > pilih sesuai kebutuhan.
+>
+> 💡 Ingin mengunduh sebagian besar item kecuali beberapa? Masukkan daftar
+> campuran, mis. `1-20,25-30` — atau lebih mudah: unduh semua lalu hapus file
+> yang tidak diinginkan.
 
 ## Queue: unduh banyak URL sekaligus
 
@@ -65,11 +75,26 @@ Rekomendasi praktis:
 | Queue puluhan video | 10–15 dtk |
 | Playlist besar / pernah kena CAPTCHA | 20–30 dtk |
 
+## Jeda (pause) unduhan
+
+Tombol **⏸ Jeda** muncul di samping **Batalkan** selama proses berjalan.
+
+- yt-dlp tidak mendukung pause di tengah potongan file — jeda berlaku
+  **kooperatif**: berhenti setelah potongan berjalan selesai, di antara
+  video playlist, dan antar item queue (termasuk saat countdown jeda
+  anti-bot).
+- Klik lagi (**▶ Lanjut**) untuk melanjutkan; unduhan berlanjut dari titik
+  berikutnya tanpa mengulang dari awal.
+- **Batalkan** tetap berlaku saat sedang dijeda.
+
 ## Batal di tengah jalan
 
 Tombol **Batalkan** menghentikan unduhan/queue yang sedang berjalan. Video
 yang dibatalkan **tidak** dicatat sebagai gagal; file `.part` yang tertinggal
-boleh dihapus manual.
+disisakan agar yt-dlp bisa **melanjutkan** (resume) saat diunduh ulang —
+hapus manual bila tidak mau melanjutkan. Menutup aplikasi saat proses
+berjalan juga membatalkannya; riwayat video yang sudah selesai tetap
+tersimpan.
 
 ## Lihat hasilnya
 
