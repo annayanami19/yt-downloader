@@ -1,0 +1,28 @@
+name: Feature request
+description: Usul ide / peningkatan untuk yt-downloader
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Usulan fitur dipersilakan. Untuk perubahan besar, buka dulu issue
+        ini sebagai diskusi desain. Jangan tempel cookies atau kredensial.
+  - type: textarea
+    id: masalah
+    attributes:
+      label: Masalah yang mau diselesaikan
+      description: Skenario pemakaian atau kendala nyata.
+    validations:
+      required: true
+  - type: textarea
+    id: usulan
+    attributes:
+      label: Solusi yang diusulkan
+    validations:
+      required: true
+  - type: textarea
+    id: alternatif
+    attributes:
+      label: Alternatif yang sudah dipertimbangkan
+    validations:
+      required: false

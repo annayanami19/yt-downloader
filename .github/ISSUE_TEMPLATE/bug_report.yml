@@ -1,0 +1,56 @@
+name: Bug report
+description: Report something broken in yt-downloader (GUI / CLI / unduhan)
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Terima kasih sudah melapor! Isi template ini agar masalah bisa
+        ditelusuri cepat. **Jangan tempel isi `cookies.txt`** — file itu
+        berisi sesi login YouTube kamu.
+  - type: textarea
+    id: gejala
+    attributes:
+      label: Gejala / deskripsi masalah
+      description: Apa yang terjadi, dan apa yang seharusnya terjadi?
+    validations:
+      required: true
+  - type: textarea
+    id: langkah
+    attributes:
+      label: Langkah reproduksi
+      placeholder: |
+        1. Buka YT-DOWNLOAD-GUI.bat
+        2. Tempel URL ...
+        3. Klik Mulai Unduh → gagal
+    validations:
+      required: true
+  - type: checkboxes
+    id: antarmuka
+    attributes:
+      label: Antarmuka yang dipakai
+      options:
+        - label: GUI HTML (YT-DOWNLOAD-GUI.bat)
+        - label: CLI (YT-DOWNLOAD.bat)
+        - label: GUI legacy (legacy\YT-DOWNLOAD-GUI-LEGACY.bat)
+  - type: textarea
+    id: log
+    attributes:
+      label: Potongan log/download.log
+      description: Beberapa baris terakhir bertanda GAGAL sebelum/saat kejadian.
+    validations:
+      required: false
+  - type: input
+    id: versi-app
+    attributes:
+      label: Versi aplikasi
+      description: Tersedia di title bar GUI / bagian Versi README / CHANGELOG.
+    validations:
+      required: false
+  - type: input
+    id: os-python
+    attributes:
+      label: OS & versi Python
+      placeholder: "Windows 11, Python 3.13"
+    validations:
+      required: false

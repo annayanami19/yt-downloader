@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Panduan troubleshooting
+    url: https://github.com/annayanami19/yt-downloader/blob/main/docs/how-to/troubleshooting.md
+    about: Sebagian besar masalah unduhan (HTTP 403, ffmpeg, dll) sudah dijawab di sini.
+  - name: Pertanyaan umum
+    url: https://github.com/annayanami19/yt-downloader/discussions
+    about: Diskusi & tanya jawab lewat GitHub Discussions.
