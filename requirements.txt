@@ -1,9 +1,10 @@
 # Dependency untuk YT DOWNLOAD — Unduh Video & Playlist YouTube
+# Referensi lengkap ada di pyproject.toml ([project] dependencies).
 # yt-dlp: library utama untuk mengunduh video tunggal / playlist / audio MP3 dari YouTube
 # (ffmpeg tidak perlu via pip — di-handle otomatis oleh script)
-yt-dlp
+yt-dlp>=2024.12.13
 # pywebview: runtime UI HTML (tampilan GUI modern) untuk yt_gui.py — v3.0+
-pywebview
-# customtkinter: tampilan GUI legacy (fallback) untuk yt_gui_legacy.py — hanya perlu bila
-# menjalankan YT-DOWNLOAD-GUI-LEGACY.bat
-customtkinter
+pywebview>=6.0
+# customtkinter: tampilan GUI legacy (fallback) di legacy/ — hanya perlu bila
+# menjalankan legacy/YT-DOWNLOAD-GUI-LEGACY.bat
+customtkinter>=5.2

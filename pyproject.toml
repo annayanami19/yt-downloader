@@ -1,0 +1,59 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "yt-downloader"
+version = "3.1.0"
+description = "YouTube downloader app: single video / playlist to MP4 or audio, CLI menu + HTML GUI (pywebview), CustomTkinter fallback."
+readme = "README.md"
+requires-python = ">=3.9"
+license = "MIT"
+authors = [{ name = "annayanami19" }]
+keywords = ["youtube", "downloader", "yt-dlp", "pywebview", "ffmpeg"]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Environment :: Win32 (MS Windows)",
+    "Intended Audience :: End Users/Desktop",
+    "Operating System :: Microsoft :: Windows",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Multimedia :: Video",
+]
+dependencies = [
+    # Floor konservatif, diverifikasi terhadap environment dev (lihat CHANGELOG):
+    # yt-dlp sengaja mengambang — aplikasi punya menu update sendiri (menu 3).
+    "yt-dlp>=2024.12.13",
+    "pywebview>=6.0",
+    "customtkinter>=5.2",
+]
+
+[project.optional-dependencies]
+dev = [
+    "ruff>=0.8",
+    "pytest>=8.0",
+]
+
+# Aplikasi berjalan dari source via launcher .bat / `python yt_download.py`
+# — pip install bukan jalur distribusi utama. py-modules eksplisit supaya
+# auto-discovery setuptools tidak menyapu legacy/ (bukan package Python).
+[tool.setuptools]
+py-modules = ["yt_download", "yt_gui"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py39"
+
+[tool.ruff.lint]
+select = ["E", "F", "W"]
+
+[tool.ruff.lint.per-file-ignores]
+# Import terlambat yang disengaja (bootstrap path / ensure-dependency dulu).
+"yt_gui.py" = ["E402"]
+"legacy/yt_gui_legacy.py" = ["E402"]
+"tests/*" = ["E402"]
+"scripts/*" = ["E402"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
