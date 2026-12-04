@@ -6,7 +6,7 @@ YT DOWNLOAD — GUI HTML (antarmuka grafis pywebview untuk yt_download.py)
 Tampilan modern berbasis HTML/CSS/JS (folder ui/) yang ditampilkan dalam
 window native Windows via pywebview (WebView2 — runtime bawaan Windows,
 TANPA browser bundel & TANPA dependency frontend). Fallback tampilan lama
-tersedia lewat YT-DOWNLOAD-GUI-LEGACY.bat (yt_gui_legacy.py).
+tersedia lewat legacy\YT-DOWNLOAD-GUI-LEGACY.bat (legacy/yt_gui_legacy.py).
 
 Fitur (paritas penuh dgn GUI legacy):
   - Tempel URL video/playlist -> Cek Info -> MP4 + resolusi, atau audio:

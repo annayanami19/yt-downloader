@@ -11,11 +11,9 @@ runtime, dan bagaimana penamaan hasil unduhan.
 yt=download/
 ├── yt_download.py          ← script inti: logika unduh + prasyarat + menu CLI
 ├── yt_gui.py               ← mode GUI HTML (backend pywebview + event bus)
-├── yt_gui_legacy.py        ← fallback GUI lama (CustomTkinter, fitur sama)
 ├── ui/                     ← frontend GUI HTML: index.html + styles.css + app.js
 ├── YT-DOWNLOAD.bat         ← launcher CLI Windows (double-click)
 ├── YT-DOWNLOAD-GUI.bat     ← launcher GUI Windows (auto-install pywebview)
-├── YT-DOWNLOAD-GUI-LEGACY.bat ← launcher fallback tampilan lama (customtkinter)
 ├── requirements.txt        ← dependensi pip: yt-dlp, pywebview, customtkinter*
 ├── README.md               ← ringkasan project & mulai cepat
 ├── CHANGELOG.md            ← riwayat perubahan per versi
@@ -28,6 +26,7 @@ yt=download/
 │   ├── how-to/             ← panduan tugas spesifik
 │   ├── reference/          ← fakta teknis (dokumen ini)
 │   └── explanation/        ← latar belakang & keputusan desain
+├── legacy/                 ← fallback GUI lama (CustomTkinter) + launcher-nya
 │
 │   ── dibuat otomatis saat aplikasi dipakai (runtime) ──
 ├── downloads/              ← hasil unduhan (video/audio + folder playlist)
@@ -40,7 +39,7 @@ yt=download/
 ```
 
 \* `customtkinter` hanya dipakai fallback legacy — boleh dihapus bila tidak
-pernah menjalankan `YT-DOWNLOAD-GUI-LEGACY.bat`.
+pernah menjalankan `legacy/YT-DOWNLOAD-GUI-LEGACY.bat`.
 
 > Folder & file **runtime** dibuat otomatis oleh script saat pertama dipakai.
 > Menghapusnya aman (kecuali `downloads/` yang berisi hasilmu!) — script akan

@@ -61,6 +61,12 @@ if sys.stdout is None:
 if sys.stderr is None:
     sys.stderr = open(os.devnull, "w", encoding="utf-8")
 
+# File ini tinggal di legacy/, sedangkan inti aplikasi & seluruh data
+# runtime tetap di root repo. Tambahkan root ke sys.path dan jadikan
+# SEMUA path modul ini relatif ke root — bukan ke folder file ini.
+REPO_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO_ROOT))
+
 
 def _ensure_customtkinter() -> bool:
     """Pastikan customtkinter tersedia; install sendiri bila belum ada."""
@@ -100,8 +106,8 @@ from tkinter import Menu, messagebox  # noqa: E402
 
 import yt_download as core  # noqa: E402
 
-ASSETS_DIR = Path(__file__).resolve().parent / "assets"
-SETTINGS_FILE = Path(__file__).resolve().parent / "settings.json"
+ASSETS_DIR = REPO_ROOT / "assets"
+SETTINGS_FILE = REPO_ROOT / "settings.json"
 REFRESH_MS = 80  # interval polling queue event -> UI
 
 # AppUserModelID — identitas aplikasi utk taskbar Windows. WAJIB di-set

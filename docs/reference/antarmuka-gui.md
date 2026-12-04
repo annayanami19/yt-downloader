@@ -5,7 +5,7 @@ Untuk panduan pemakaian lihat [Tutorial](../tutorial/mulai-dari-nol.md) dan
 [How-to](../how-to/playlist-dan-queue.md).
 
 > Tampilan lama (CustomTkinter) tetap tersedia sebagai **fallback** lewat
-> `YT-DOWNLOAD-GUI-LEGACY.bat` (`yt_gui_legacy.py`) — fiturnya sama.
+> `legacy\YT-DOWNLOAD-GUI-LEGACY.bat` (`legacy/yt_gui_legacy.py`) — fiturnya sama.
 
 ---
 

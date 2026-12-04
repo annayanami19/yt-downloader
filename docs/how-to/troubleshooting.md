@@ -110,8 +110,8 @@ browser yang tidak ikut dipakai browsing sehari-hari.
    cd /d "folder-yt-download"
    python yt_gui.py
    ```
-3. Fallback: **tampilan lama** (`YT-DOWNLOAD-GUI-LEGACY.bat`, CustomTkinter)
-   atau mode CLI (`YT-DOWNLOAD.bat`) — fitur unduh intinya sama.
+3. Fallback: **tampilan lama** (`legacy\YT-DOWNLOAD-GUI-LEGACY.bat`,
+   CustomTkinter) atau mode CLI (`YT-DOWNLOAD.bat`) — fitur unduh intinya sama.
 
 ## Masih bermasalah?
 
