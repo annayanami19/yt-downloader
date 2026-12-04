@@ -34,4 +34,6 @@ jobs:
         run: ruff check .
 
       - name: Backend smoke test (headless)
+        env:
+          PYTHONUTF8: "1"  # konsol runner Windows cp1252 — test print emoji
         run: python tests/test_backend_smoke.py
