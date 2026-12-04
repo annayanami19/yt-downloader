@@ -43,7 +43,7 @@ dipanggil dengan payload benar.
 Cakupan: **SEMUA 25 tombol** + nav 5 halaman + 2 segmen format/cakupan +
 seluruh 31 handler event JS + settings semua kontrol + clipboard/toast/
 modal/log-trim/badge/busy-state. Grup T0-T24 (detail di file).
-Perlu event `boot` dikirim manual di T0 (backend di-stub).
+Perlu event `boot` dikirim manual di T0 (backend di-stub). Grup T26-T27: halaman Pengaturan (toggle auto-paste ON/OFF) + cookies manual (dropdown terkunci/terbuka, payload).
 
 ### Menjalankan
 

@@ -36,6 +36,9 @@
       <button class="nav-item" data-page="log">
         <span class="nav-icon">≡</span> Log
       </button>
+      <button class="nav-item" data-page="settings">
+        <span class="nav-icon">⚙</span> Pengaturan
+      </button>
     </nav>
 
     <div class="sidebar-tools">
@@ -116,7 +119,7 @@
           <div class="opt-grid adv-grid">
             <label class="field-label" for="cookiesSelect">🍪 Cookies</label>
             <select class="select" id="cookiesSelect" data-busy-disable></select>
-            <span class="hint">pakai cookies login browser utk video age-restricted/butuh akun (tutup browser bila error profil terkunci)</span>
+            <span class="hint" id="cookiesHint">isi & cek cookies di halaman Pengaturan agar bisa dipilih</span>
             <label class="field-label" for="ipv4Select">🌐 Jaringan</label>
             <select class="select" id="ipv4Select" data-busy-disable></select>
             <span class="hint">pilih 'Paksa IPv4' bila memakai WARP Traffic &amp; DNS (HTTPS) — video gagal cek info/unduh tanpa ini</span>
@@ -207,6 +210,43 @@
       </div>
       <div class="card log-card">
         <div class="log-box" id="logBox"></div>
+      </div>
+    </section>
+
+    <!-- ===== Halaman Pengaturan ===== -->
+    <section class="page" id="page-settings" hidden>
+      <div class="page-header">
+        <h2>⚙ Pengaturan</h2>
+        <p>Preferensi aplikasi — tersimpan otomatis di settings.json.</p>
+      </div>
+
+      <div class="card">
+        <label class="check big" for="autoPasteCheck">
+          <input type="checkbox" id="autoPasteCheck">
+          <div>
+            <strong>Isi otomatis URL dari clipboard</strong>
+            <p class="hint">Saat window kembali fokus, URL YouTube di clipboard langsung mengisi kolom URL di halaman Unduh — tanpa perlu klik Paste. Ketikan manual tidak pernah ditimpa.</p>
+          </div>
+        </label>
+      </div>
+
+      <div class="card">
+        <h3 class="card-title">Cookies login YouTube</h3>
+        <p class="hint"><strong>Cara mengisi:</strong>
+          1️⃣ Install ekstensi browser <strong>"Get cookies.txt LOCALLY"</strong> (Chrome/Edge/Firefox) —
+          2️⃣ Login ke youtube.com di browser itu —
+          3️⃣ Buka youtube.com lalu klik ikon ekstensi → <strong>Export</strong> (format Netscape) —
+          4️⃣ Buka file .txt hasil ekspor → <strong>copy semua isinya</strong> (Ctrl+A, Ctrl+C) —
+          5️⃣ Tempel di kolom bawah → klik <strong>🔍 Cek Cookies</strong>.
+          <br>Tanpa ekstensi (alternatif): tekan <strong>F12</strong> di youtube.com → tab <strong>Network</strong> → refresh halaman (F5) → klik request paling atas → bagian <strong>Request Headers</strong> → cari baris <strong>cookie:</strong> → copy semua nilai di sebelahnya (bentuk "name=value; name2=value2").</p>
+        <textarea class="textarea" id="cookiesText" rows="6" spellcheck="false"
+                  placeholder="Tempel isi cookies.txt (Netscape) atau header cookie di sini…&#10;contoh Netscape:&#10;# Netscape HTTP Cookie File&#10;.youtube.com	TRUE	/	TRUE	0	__Secure-1PSID	gAb...&#10;&#10;contoh header:&#10;__Secure-1PSID=gAb...; __Secure-3PSID=xyz...; LOGIN_INFO=..."></textarea>
+        <div class="action-row">
+          <button class="btn" id="btnCookiesCheck">🔍 Cek Cookies</button>
+          <button class="btn danger-ghost" id="btnCookiesClear">🗑 Hapus Cookies</button>
+          <span class="cookies-status" id="cookiesStatus">Belum ada cookies — fitur login YouTube nonaktif.</span>
+        </div>
+        <p class="hint">Cookies disimpan <strong>LOKAL</strong> di cookies.txt — tidak pernah dikirim ke mana pun selain YouTube saat mengunduh, dan isinya tidak pernah dicatat di log. Catatan: YouTube me-rotasi cookie — ekspor dari browser yang tidak ikut dipakai browsing, dan perbarui bila tiba-tiba gagal lagi.</p>
       </div>
     </section>
   </main>

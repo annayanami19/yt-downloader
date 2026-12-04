@@ -1128,6 +1128,7 @@ def download_video(
     audio_tags: bool = False, audio_lang: str | None = None,
     audio_track_ids: list[str] | None = None,
     cookies_from_browser: str | None = None,
+    cookiefile: str | None = None,
     result: dict | None = None,
 ) -> bool:
     """Unduh SATU video. index=None untuk video tunggal (tanpa prefix NN).
@@ -1148,6 +1149,10 @@ def download_video(
     berkode bahasa sama (asli vs dubbing). Diutamakan di atas audio_lang.
     cookies_from_browser: nama browser ('chrome'/'edge'/'firefox'/...) utk
     ambil cookies — perlu untuk video age-restricted/butuh login. None = tamu.
+    cookiefile: path file cookies.txt format Netscape (cookies manual dari
+    GUI Pengaturan) — perlu untuk video age-restricted/butuh login. None =
+    tamu. File harus ber-header '# Netscape HTTP Cookie File' (API tervalidasi
+    Context7: opsi Python 'cookiefile' — docs yt-dlp/YoutubeDL.py).
     result: dict opsional (out-param) — diisi saat sukses dengan
     {"info": <info yt-dlp final>, "path": <path file hasil relatif>}.
 
@@ -1218,6 +1223,11 @@ def download_video(
         # Ambil cookies dari profil browser (age-restricted / butuh login).
         # API tervalidasi Context7: tuple (nama_browser,) — mis. ('chrome',).
         opts["cookiesfrombrowser"] = (cookies_from_browser,)
+    if cookiefile:
+        # Cookies manual (Netscape cookies.txt dari GUI Pengaturan).
+        # API tervalidasi Context7: opsi 'cookiefile' — file Netscape yang
+        # dibaca yt-dlp (dan ditulis kembali cookie jar-nya ke file yang sama).
+        opts["cookiefile"] = str(cookiefile)
     loc = yt_dlp_ffmpeg_location()
     if loc:
         # Beri tahu yt-dlp lokasi ffmpeg/ffprobe portable agar tidak perlu PATH

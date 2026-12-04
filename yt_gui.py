@@ -192,12 +192,20 @@ def beep() -> None:
 # Konstanta pilihan (dipush ke JS lewat get_bootstrap)
 # ----------------------------------------------------------------------
 
-# Pilihan cookies browser — utk video age-restricted/butuh login.
-COOKIES_CHOICES = ["Tidak ada", "Chrome", "Edge", "Firefox", "Brave", "Opera", "Vivaldi"]
+# Pilihan cookies — v3.1: cookies MANUAL dari Pengaturan (divalidasi dulu),
+# menggantikan dropdown nama-browser. COOKIES_MAP dipertahankan hanya untuk
+# kompatibilitas settings.json lama (nilai browser -> fallback "Tidak ada").
+COOKIES_OPTIONS = ["Tidak ada", "Cookies tersimpan"]
 COOKIES_MAP = {
     "Chrome": "chrome", "Edge": "edge", "Firefox": "firefox",
     "Brave": "brave", "Opera": "opera", "Vivaldi": "vivaldi",
 }
+COOKIES_FILE = BASE_DIR / "cookies.txt"  # kredensial — di-gitignore
+
+# Cookie login YouTube khas — minimal SALAH SATU harus ada agar cookies
+# dianggap valid (riset WebSearch 2025: __Secure-1PSID/__Secure-3PSID +
+# PSIDTS; SID & LOGIN_INFO auth utama). Tanpa ini = cookies tamu/bukan YT.
+YT_AUTH_COOKIES = ("SID", "__Secure-1PSID", "__Secure-3PSID", "LOGIN_INFO")
 
 # Jaringan: WARP Traffic & DNS (HTTPS) membalas IPv6 duluan -> YouTube minta
 # sign-in. Paksa IPv4 membuat aplikasi tetap jalan tanpa mematikan WARP.
@@ -234,6 +242,91 @@ RESOLUTION_OPTIONS = [
 ]
 RES_FMT_BY_LABEL = {r["label"]: r["fmt"] for r in RESOLUTION_OPTIONS}
 DEFAULT_RES_LABEL = "720p"
+
+
+def _netscape_line(name: str, value: str, domain: str = ".youtube.com",
+                   secure: bool = True, expiry: int = 0) -> str:
+    """Satu baris cookie format Netscape (7 kolom tab-separated)."""
+    flag = "TRUE" if domain.startswith(".") else "FALSE"
+    return "\t".join([
+        domain, flag, "/", "TRUE" if secure else "FALSE", str(expiry), name, value,
+    ])
+
+
+NETSCAPE_HEADER = (
+    "# Netscape HTTP Cookie File\n"
+    "# http://curl.haxx.se/rfc/cookie_spec.html\n"
+    "# Dibuat lokal oleh YT DOWNLOAD — jangan dibagikan (berisi sesi login)\n"
+)
+
+
+def parse_cookies_text(text: str) -> tuple[int, bool, str]:
+    """Parse cookies manual (auto-detect) -> (jumlah, ada_auth_youtube, format).
+
+    Format diterima (keputusan user: keduanya, auto-detect):
+      1. Netscape cookies.txt — baris 7 kolom tab-separated; header opsional
+         (ditambah otomatis saat menulis bila tidak ada).
+      2. Header "name=value; name2=value2" (dicopy dari DevTools) —
+         dikonversi ke Netscape dgn domain .youtube.com, path /, secure.
+    has_auth: minimal SATU cookie login YouTube khas (YT_AUTH_COOKIES) —
+    tanpa itu dianggap bukan sesi login YouTube (invalid). Parse lokal —
+    tanpa network (keputusan user).
+    """
+    if not text or not text.strip():
+        return 0, False, "kosong"
+    pairs: list[tuple[str, str]] = []
+    fmt = "header"
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = line.split("\t")
+        if len(parts) >= 7:  # baris Netscape: domain<TAB>flag<TAB>path<TAB>secure<TAB>expiry<TAB>name<TAB>value
+            fmt = "netscape"
+            pairs.append((parts[5].strip(), parts[6].strip()))
+    if fmt != "netscape":
+        for part in text.replace("\n", "; ").split(";"):
+            part = part.strip()
+            if "=" not in part:
+                continue
+            name, _, value = part.partition("=")
+            name, value = name.strip(), value.strip()
+            if name and value:
+                pairs.append((name, value))
+    if not pairs:
+        return 0, False, fmt
+    has_auth = any(name in YT_AUTH_COOKIES for name, _v in pairs)
+    return len(pairs), has_auth, fmt
+
+
+def build_netscape_file(text: str) -> str:
+    """Konversi input cookies (Netscape/header) -> isi file cookies.txt
+    Netscape lengkap dengan header wajib yt-dlp."""
+    lines = [NETSCAPE_HEADER.rstrip("\n")]
+    count = 0
+    seen_lines: set[str] = set()
+    for raw in (text or "").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = line.split("\t")
+        if len(parts) >= 7:  # Netscape: pertahankan apa adanya
+            out = "\t".join(parts[:7])
+            if out not in seen_lines:
+                seen_lines.add(out)
+                lines.append(out)
+                count += 1
+    if count == 0:  # header format -> konversi
+        for part in (text or "").replace("\n", "; ").split(";"):
+            part = part.strip()
+            if "=" not in part:
+                continue
+            name, _, value = part.partition("=")
+            name, value = name.strip(), value.strip()
+            if name and value:
+                lines.append(_netscape_line(name, value))
+                count += 1
+    return "\n".join(lines) + ("\n" if count else "")
 
 
 def parse_quality_value(label: str) -> str:
@@ -414,6 +507,7 @@ class App:
 
     def get_bootstrap(self) -> dict:
         """Satu call dari JS: konstanta pilihan + settings + status chip."""
+        st = self._read_settings()
         return {
             "resolutions": RESOLUTION_OPTIONS,
             "defaultResolution": DEFAULT_RES_LABEL,
@@ -422,10 +516,13 @@ class App:
             "volume": VOLUME_LABELS,
             "channels": CHANNEL_LABELS,
             "audioLangAuto": AUDIO_LANG_AUTO,
-            "cookies": COOKIES_CHOICES,
+            "cookies": COOKIES_OPTIONS,
+            "cookiesValid": bool(st.get("cookies_valid")),
+            "cookiesCount": int(st.get("cookies_count") or 0),
+            "autoPaste": st.get("auto_paste", True),
             "ipv4": IPV4_CHOICES,
             "queueDelays": QUEUE_DELAY_CHOICES,
-            "settings": self._read_settings(),
+            "settings": st,
             "status": self._status_snapshot(),
             "title": WINDOW_TITLE,
         }
@@ -451,6 +548,7 @@ class App:
         allowed = {
             "resolution", "fmt", "audio_codec", "audio_quality", "volume",
             "channels", "audio_tags", "queue_delay", "cookies", "force_ipv4",
+            "auto_paste", "cookies_valid", "cookies_count",
         }
         clean = {k: v for k, v in (data or {}).items() if k in allowed}
         try:
@@ -772,17 +870,17 @@ class App:
         else:
             acodec = aquality = None
             audio_extra = None
-        cookies = COOKIES_MAP.get(payload.get("cookies") or "")
+        cookie_args = self._cookie_args_from_choice(payload.get("cookies"))
         self._warn_ffmpeg_missing()
 
         if scope == "playlist":
             self._start_worker(
                 "Mengambil daftar playlist...",
-                lambda: self._worker_playlist(url, fmt, acodec, aquality, cookies, audio_extra))
+                lambda: self._worker_playlist(url, fmt, acodec, aquality, cookie_args, audio_extra))
         else:
             self._start_worker(
                 "Menyiapkan unduhan...",
-                lambda: self._worker_single(url, fmt, acodec, aquality, cookies, audio_extra))
+                lambda: self._worker_single(url, fmt, acodec, aquality, cookie_args, audio_extra))
 
     def api_cancel(self) -> None:
         if not self.busy:
@@ -850,17 +948,83 @@ class App:
             self.emit(("modal_info", "Unduh ulang",
                        "Centang dulu video yang mau diunduh ulang."))
             return
-        cookies = self._current_cookies()
+        cookie_args = self._current_cookie_args()
         self._start_worker(
             f"Unduh ulang {len(picked)} video...",
-            lambda: self._worker_retry(picked, cookies),
+            lambda: self._worker_retry(picked, cookie_args),
         )
 
-    def _current_cookies(self) -> str | None:
-        """Cookies browser terpilih — dibaca dari settings.json (sumber CSS
-        form ada di JS; settings.json selalu sinkron karena disave per ubah)."""
-        label = self._read_settings().get("cookies")
-        return COOKIES_MAP.get(label)
+    def _cookie_args_from_choice(self, choice: str | None) -> dict:
+        """Argumen cookies utk core.download_video sesuai pilihan (v3.1).
+
+        'Cookies tersimpan' + valid + cookies.txt ada -> {'cookiefile': path}.
+        Pilihan tersimpan tapi invalid/file hilang -> {} + log peringatan
+        (unduhan lanjut sebagai tamu). 'Tidak ada'/None -> {} (tamu).
+        """
+        if choice == "Cookies tersimpan":
+            st = self._read_settings()
+            if st.get("cookies_valid") and COOKIES_FILE.exists():
+                return {"cookiefile": str(COOKIES_FILE)}
+            self.emit(("log", "⚠️ Cookies tersimpan tidak valid/berkas hilang — "
+                              "unduhan lanjut tanpa cookies (cek Pengaturan)."))
+        return {}
+
+    def _current_cookie_args(self) -> dict:
+        """Cookie args dari pilihan tersimpan di settings.json."""
+        return self._cookie_args_from_choice(self._read_settings().get("cookies"))
+
+    def _set_cookies_state(self, valid: bool, count: int = 0) -> None:
+        """Setel status validasi cookies di settings.json (bukan isi cookies)."""
+        data = self._read_settings()
+        data["cookies_valid"] = bool(valid)
+        data["cookies_count"] = int(count) if valid else 0
+        # Pilihan yang menunjuk cookies hilang/invalid dikembalikan ke default
+        if not valid and data.get("cookies") == "Cookies tersimpan":
+            data["cookies"] = "Tidak ada"
+        self.api_save_settings(data)
+
+    def api_check_cookies(self, text: str) -> dict:
+        """Validasi cookies manual (parse LOKAL, tanpa network — keputusan user)
+        + simpan ke cookies.txt bila valid.
+
+        Isi cookies TIDAK pernah di-log — hanya jumlah & status valid.
+        Return: {"valid", "count", "message"} utk ditampilkan di Pengaturan.
+        """
+        count, has_auth, fmt = parse_cookies_text(text or "")
+        if count <= 0:
+            self._set_cookies_state(False)
+            return {"valid": False, "count": 0, "message":
+                    "Tidak ada cookie yang bisa dibaca. Tempel isi cookies.txt "
+                    "(Netscape, dari ekstensi 'Get cookies.txt LOCALLY') atau "
+                    "format header 'name=value; ...' (dari DevTools)."}
+        if not has_auth:
+            self._set_cookies_state(False)
+            return {"valid": False, "count": count, "message":
+                    f"{count} cookie terbaca tapi TIDAK terlihat cookie login "
+                    "YouTube (butuh minimal salah satu: SID / __Secure-1PSID / "
+                    "__Secure-3PSID / LOGIN_INFO). Ekspor cookies saat SUDAH "
+                    "LOGIN di youtube.com."}
+        content = build_netscape_file(text or "")
+        try:
+            # Newline konsisten LF — FAQ yt-dlp: mixed CRLF/LF = HTTP 400.
+            COOKIES_FILE.write_text(content, encoding="utf-8", newline="\n")
+        except OSError as exc:
+            return {"valid": False, "count": count, "message":
+                    f"Gagal menyimpan cookies.txt: {exc}"}
+        self._set_cookies_state(True, count)
+        return {"valid": True, "count": count, "message":
+                f"✔ Cookies valid ({count} cookie, format {fmt}) — tersimpan "
+                "lokal, siap dipilih di halaman Unduh."}
+
+    def api_clear_cookies(self) -> None:
+        """Hapus cookies tersimpan (file + status) — isi tidak pernah di-log."""
+        try:
+            COOKIES_FILE.unlink(missing_ok=True)
+        except OSError as exc:
+            self.emit(("log", f"✖ Gagal menghapus cookies.txt: {exc}"))
+            return
+        self._set_cookies_state(False)
+        self.emit(("log", "🗑 Cookies tersimpan dihapus."))
 
     def api_clear_failed_history(self) -> None:
         failed = core.load_failed()
@@ -902,10 +1066,10 @@ class App:
             label = f"🎬 Video ({choice.get('resolution')})"
         quality = parse_quality_value(choice.get("quality") or "192 kbps (bawaan)")
         payload_choice = {"fmt": fmt, "codec": codec, "quality": quality, "label": label}
-        cookies = self._current_cookies()
+        cookie_args = self._current_cookie_args()
         self._start_worker(
             f"Unduh ulang {len(checked)} entri...",
-            lambda: self._worker_redownload(checked, payload_choice, cookies),
+            lambda: self._worker_redownload(checked, payload_choice, cookie_args),
         )
 
     def api_history_to_queue(self, urls: list) -> None:
@@ -1117,9 +1281,9 @@ class App:
         except (TypeError, ValueError):
             base_delay = 5.0
         base_delay = max(base_delay, QUEUE_DELAY_MIN_S)
-        cookies = self._current_cookies()
+        cookie_args = self._current_cookie_args()
         self._start_worker(
-            "Menjalankan queue...", lambda: self._worker_queue(base_delay, cookies))
+            "Menjalankan queue...", lambda: self._worker_queue(base_delay, cookie_args))
 
     # ----- Keluar aplikasi -----
 
@@ -1148,6 +1312,19 @@ class App:
             return False  # batalkan close — tunggu jawaban user
         return True  # boleh tutup
 
+    def on_window_focused(self, *args) -> None:
+        """Window mendapat fokus (event native pywebview 5.4+, bila tersedia).
+
+        Pemicu auto-paste URL clipboard di JS — pengganti <FocusIn> Tkinter
+        yang di GUI legacy selalu fire. Event `focus` di WebView2 TIDAK
+        konsisten untuk perpindahan fokus OS, jadi fokus native dari Python
+        yang diteruskan ke JS; polling document.hasFocus() di JS jadi
+        fallback bila versi pywebview tak punya event ini.
+        """
+        focused = bool(args[0]) if args else True
+        if focused:
+            self.emit(("window_focus", True))
+
     # ------------------------------------------------------------------
     # Worker implementations (thread) — port 1:1 dari GUI legacy
     # ------------------------------------------------------------------
@@ -1173,7 +1350,7 @@ class App:
 
     def _worker_single(self, url: str, fmt: str, acodec: str | None = None,
                        aquality: str | None = None,
-                       cookies: str | None = None,
+                       cookie_args: dict | None = None,
                        audio_extra: dict | None = None) -> None:
         acodec = acodec or "mp3"
         aquality = aquality or "192"
@@ -1210,7 +1387,7 @@ class App:
             video_url, core.DOWNLOADS_DIR, None, fmt,
             self._progress_cb(fmt, batch_fn=lambda p: p),
             audio_codec=acodec, audio_quality=aquality,
-            cookies_from_browser=cookies, result=result,
+            cookiefile=(cookie_args or {}).get("cookiefile"), result=result,
             **(audio_extra or {}))
         elapsed = time.time() - start
         core.log_line(f"SINGLE | {'OK' if ok else 'GAGAL'} | {title} | {url}")
@@ -1249,7 +1426,7 @@ class App:
 
     def _worker_playlist(self, url: str, fmt: str, acodec: str | None = None,
                          aquality: str | None = None,
-                         cookies: str | None = None,
+                         cookie_args: dict | None = None,
                          audio_extra: dict | None = None) -> None:
         acodec = acodec or "mp3"
         aquality = aquality or "192"
@@ -1321,7 +1498,7 @@ class App:
                     self._progress_cb(
                         fmt, batch_fn=lambda p, seq=seq: (seq - 1 + p) / total),
                     audio_codec=acodec, audio_quality=aquality,
-                    cookies_from_browser=cookies, result=result,
+                    cookiefile=(cookie_args or {}).get("cookiefile"), result=result,
                     **(audio_extra or {}))
                 self.emit(("video_done", seq, total, title, ok))
                 if ok:
@@ -1367,7 +1544,7 @@ class App:
         self.emit(("failed_refresh",))
 
     def _worker_retry(self, entries: list[dict],
-                      cookies: str | None = None) -> None:
+                      cookie_args: dict | None = None) -> None:
         self.emit((
             "status",
             f"⏳ Mengunduh ulang {len(entries)} video (maks {core.MAX_RETRIES}x/video)...",
@@ -1413,7 +1590,7 @@ class App:
                         self._progress_cb(
                             fmt, batch_fn=lambda p, n=n: (n - 1 + p) / len(entries)),
                         audio_codec=acodec or "mp3", audio_quality=aquality or "192",
-                        cookies_from_browser=cookies, result=result):
+                        cookiefile=(cookie_args or {}).get("cookiefile"), result=result):
                         ok = True
                         break
                 self.emit(("video_done", n, len(entries), title, ok))
@@ -1471,7 +1648,7 @@ class App:
         self.emit(("summary", f"✅ {count} riwayat unduhan sudah dihapus.", False))
 
     def _worker_redownload(self, entries: list[dict], choice: dict,
-                           cookies: str | None = None) -> None:
+                           cookie_args: dict | None = None) -> None:
         """Unduh ulang entri riwayat dengan format pilihan (boleh beda).
 
         choice: {"fmt", "codec", "quality", "label"} dari modal pilih format.
@@ -1524,7 +1701,7 @@ class App:
                 self._progress_cb(
                     fmt, batch_fn=lambda p, n=n: (n - 1 + p) / total),
                 audio_codec=acodec, audio_quality=aquality,
-                cookies_from_browser=cookies, result=result)
+                cookiefile=(cookie_args or {}).get("cookiefile"), result=result)
             self.emit(("video_done", n, total, title, ok))
             if ok:
                 ok_count += 1
@@ -1598,7 +1775,7 @@ class App:
         self.refresh_status()
 
     def _worker_queue(self, base_delay: float,
-                      cookies: str | None = None) -> None:
+                      cookie_args: dict | None = None) -> None:
         # Snapshot; URL yang ditambahkan saat queue berjalan masuk run berikutnya.
         with self._queue_lock:
             items = list(self._queue_items)
@@ -1680,7 +1857,8 @@ class App:
                                     n - 1 + (i - 1 + p) / max(len(entries), 1)
                                 ) / total),
                             audio_codec=acodec, audio_quality=aquality,
-                            cookies_from_browser=cookies, result=result,
+                            cookiefile=(cookie_args or {}).get("cookiefile"),
+                            result=result,
                             **(audio_extra or {}))
                         self.emit((
                             "log",
@@ -1746,7 +1924,7 @@ class App:
                             self._progress_cb(
                                 fmt, batch_fn=lambda p, n=n: (n - 1 + p) / total),
                             audio_codec=acodec, audio_quality=aquality,
-                            cookies_from_browser=cookies, result=result2,
+                            cookiefile=(cookie_args or {}).get("cookiefile"), result=result2,
                             **(audio_extra or {}))
                     core.log_line(f"QUEUE | SINGLE | {'OK' if ok else 'GAGAL'} | {title} | {url}")
                     if ok:
@@ -1801,14 +1979,58 @@ class App:
 # Clipboard win32 (ctypes — cepat, tanpa dialog permission browser)
 # ----------------------------------------------------------------------
 
+def _open_clipboard_retry(attempts: int = 6, delay: float = 0.05) -> bool:
+    """OpenClipboard dengan retry — WAJIB: Windows menggagalkan
+    OpenClipboard bila aplikasi lain (mis. WebView2/Excel/clipboard manager)
+    sedang memegang clipboard; biasanya lepas dalam hitungan milidetik."""
+    user32 = ctypes.windll.user32
+    _declare_clipboard_signatures()
+    for _ in range(attempts):
+        if user32.OpenClipboard(0):
+            return True
+        time.sleep(delay)
+    return False
+
+
+def _declare_clipboard_signatures() -> None:
+    """Deklarasi argtypes/restype eksplisit utk fungsi clipboard — WAJIB.
+
+    Tanpa ini ctypes menganggap return sebagai c_int 32-bit: handle
+    HGLOBAL/HANDLE 64-bit TERPOTONG di Windows x64 -> GlobalLock gagal ->
+    clipboard selalu terbaca None (bug v3.0: Paste & auto-paste mati).
+    Idempoten — aman dipanggil berulang.
+    """
+    user32 = ctypes.windll.user32
+    kernel32 = ctypes.windll.kernel32
+    user32.OpenClipboard.argtypes = [ctypes.c_void_p]          # HWND
+    user32.OpenClipboard.restype = ctypes.c_bool
+    user32.CloseClipboard.restype = ctypes.c_bool
+    user32.IsClipboardFormatAvailable.argtypes = [ctypes.c_uint]
+    user32.IsClipboardFormatAvailable.restype = ctypes.c_bool
+    user32.GetClipboardData.argtypes = [ctypes.c_uint]         # HANDLE 64-bit!
+    user32.GetClipboardData.restype = ctypes.c_void_p
+    user32.SetClipboardData.argtypes = [ctypes.c_uint, ctypes.c_void_p]
+    user32.SetClipboardData.restype = ctypes.c_void_p
+    user32.EmptyClipboard.restype = ctypes.c_bool
+    kernel32.GlobalAlloc.argtypes = [ctypes.c_uint, ctypes.c_size_t]
+    kernel32.GlobalAlloc.restype = ctypes.c_void_p             # HGLOBAL 64-bit!
+    kernel32.GlobalLock.argtypes = [ctypes.c_void_p]
+    kernel32.GlobalLock.restype = ctypes.c_void_p              # LPVOID 64-bit!
+    kernel32.GlobalUnlock.argtypes = [ctypes.c_void_p]
+    kernel32.GlobalUnlock.restype = ctypes.c_bool
+    kernel32.GlobalFree.argtypes = [ctypes.c_void_p]
+    kernel32.GlobalFree.restype = ctypes.c_void_p
+
+
 def _clipboard_set(text: str) -> bool:
     """Tulis teks ke clipboard Windows. False bila gagal/non-Windows."""
     try:
+        _declare_clipboard_signatures()
         user32 = ctypes.windll.user32
         kernel32 = ctypes.windll.kernel32
         CF_UNICODETEXT = 13
         GMEM_MOVEABLE = 0x0002
-        if not user32.OpenClipboard(0):
+        if not _open_clipboard_retry():
             return False
         try:
             user32.EmptyClipboard()
@@ -1818,6 +2040,7 @@ def _clipboard_set(text: str) -> bool:
                 return False
             ptr = kernel32.GlobalLock(h)
             if not ptr:
+                kernel32.GlobalFree(h)
                 return False
             ctypes.memmove(ptr, data, len(data))
             kernel32.GlobalUnlock(h)
@@ -1834,12 +2057,13 @@ def _clipboard_set(text: str) -> bool:
 def _clipboard_get() -> str | None:
     """Baca teks dari clipboard Windows; None bila kosong/gagal/non-Windows."""
     try:
+        _declare_clipboard_signatures()
         user32 = ctypes.windll.user32
         kernel32 = ctypes.windll.kernel32
         CF_UNICODETEXT = 13
         if not user32.IsClipboardFormatAvailable(CF_UNICODETEXT):
             return None
-        if not user32.OpenClipboard(0):
+        if not _open_clipboard_retry():
             return None
         try:
             h = user32.GetClipboardData(CF_UNICODETEXT)
@@ -1917,6 +2141,13 @@ class Api:
     def setup(self) -> None:
         self._app.api_setup()
 
+    # cookies manual (Pengaturan)
+    def check_cookies(self, text: str) -> dict:
+        return self._app.api_check_cookies(text)
+
+    def clear_cookies(self) -> None:
+        self._app.api_clear_cookies()
+
     def update_ytdlp(self) -> None:
         self._app.api_update_ytdlp()
 
@@ -1991,6 +2222,10 @@ def main() -> None:
         background_color="#0b0f1a",
     )
     app.window.events.closing += app.on_window_closing
+    try:
+        app.window.events.focused += app.on_window_focused  # pywebview 5.4+
+    except AttributeError:
+        pass  # versi tanpa event focused — fallback polling di JS
 
     # Poller event -> JS (thread daemon; mati saat proses mati)
     threading.Thread(target=app.poller, daemon=True).start()

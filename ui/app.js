@@ -41,6 +41,9 @@ const S = {
   selHistory: new Set(),
   lastClipboard: "",
   saveTimer: null,
+  autoPaste: true,       // Pengaturan: isi URL otomatis saat fokus (default ON)
+  cookiesValid: false,   // Pengaturan: cookies manual lolos validasi
+  cookiesCount: 0,
 };
 
 const IPV4_FORCE = "Paksa IPv4 (untuk WARP)";
@@ -109,6 +112,7 @@ function dispatch(kind, a) {
     case "modal":           return openModal(a[0]);
     case "modal_info":      return showModalInfo(a[0], a[1], false);
     case "modal_warn":      return showModalInfo(a[0], a[1], true);
+    case "window_focus":    return onWindowFocus(a[0]);
     case "exit_confirm":    return showExitConfirm();
     default:
       console.warn("Event tidak dikenal:", kind);
@@ -136,10 +140,16 @@ function onBoot(data) {
   fillSelect($("volSelect"), data.volume, st.volume || "Mati (asli)");
   fillSelect($("chanSelect"), data.channels, st.channels || "Stereo (asli)");
   fillSelect($("alangSelect"), [AUDIO_LANG_AUTO], AUDIO_LANG_AUTO);
-  fillSelect($("cookiesSelect"), data.cookies, st.cookies || "Tidak ada");
+  fillSelect($("cookiesSelect"), data.cookies,
+             (st.cookies && data.cookies.includes(st.cookies)) ? st.cookies : "Tidak ada");
   fillSelect($("ipv4Select"), data.ipv4,
              (st.force_ipv4 === false) ? IPV4_AUTO : IPV4_FORCE);
   fillSelect($("delaySelect"), data.queueDelays, st.queue_delay || "5");
+
+  // Pengaturan: auto-paste & cookies manual (v3.1)
+  S.autoPaste = data.autoPaste !== false;
+  $("autoPasteCheck").checked = S.autoPaste;
+  updateCookiesUI(!!data.cookiesValid, data.cookiesCount || 0);
 
   if (st.fmt === "audio") setFormat("audio");
   syncAudioOpts();
@@ -363,6 +373,7 @@ function setBusy(on, task) {
     updateQueueButtons();
     updateFailedButtons();
     updateHistoryButtons();
+    updateCookiesUI(S.cookiesValid, S.cookiesCount); // restore cookies disabled state
   }
 }
 
@@ -423,6 +434,7 @@ function collectSettings() {
     queue_delay: $("delaySelect").value,
     cookies: $("cookiesSelect").value,
     force_ipv4: $("ipv4Select").value === IPV4_FORCE,
+    auto_paste: S.autoPaste,
   };
 }
 
@@ -475,18 +487,39 @@ async function pasteFromClipboard() {
 }
 
 // Auto-paste: URL YouTube di clipboard saat window kembali fokus & kolom kosong
-window.addEventListener("focus", async () => {
-  if (S.busy || $("urlInput").value.trim()) return;
+// (pengganti <FocusIn> Tkinter). Event `focus` di WebView2 TIDAK konsisten
+// utk perpindahan fokus OS, jadi pemicu utamanya event native
+// ("window_focus" dari backend) + polling hasFocus sebagai fallback.
+// Bisa dimatikan lewat halaman Pengaturan (S.autoPaste).
+async function onWindowFocus(focused) {
+  if (!focused || !S.autoPaste || S.busy || $("urlInput").value.trim()) return;
   try {
     const text = await Promise.resolve(api() && api().get_clipboard());
     const t = (text || "").trim();
-    if (!t || t === S.lastClipboard || !isYoutubeUrl(t)) return;
+    if (!t || t === S.lastClipboard) return;
+    if (!isYoutubeUrl(t)) {
+      // Feedback diagnosa: fitur hidup, isi clipboard bukan URL YouTube
+      S.lastClipboard = t;
+      setStatus("📋 Clipboard berisi teks (bukan URL YouTube) — auto-paste hanya untuk URL YouTube.");
+      return;
+    }
     S.lastClipboard = t;
     fillUrl(t);
     setStatus("📋 URL YouTube terdeteksi di clipboard — langsung diisi.");
     appendLog("📋 URL YouTube dari clipboard diisi otomatis ke kolom URL.");
   } catch (err) { /* clipboard kosong/bukan teks */ }
-});
+}
+
+window.addEventListener("focus", () => onWindowFocus(true));
+
+// Fallback polling — sangat ringan (baca document.hasFocus() 1×/dtk),
+// hanya bereaksi pada TRANSISI fokus masuk.
+let _hadFocus = document.hasFocus();
+setInterval(() => {
+  const now = document.hasFocus();
+  if (now && !_hadFocus) onWindowFocus(true);
+  _hadFocus = now;
+}, 1000);
 
 $("btnDownload").addEventListener("click", () => {
   callApi("start_download", buildPayload());
@@ -885,6 +918,82 @@ function openModal(m) {
       break;
     default:
       console.warn("Modal tidak dikenal:", m.kind);
+  }
+}
+
+/* ============================================================
+   Pengaturan: auto-paste toggle & cookies manual (v3.1)
+   ============================================================ */
+$("autoPasteCheck").addEventListener("change", () => {
+  S.autoPaste = $("autoPasteCheck").checked;
+  saveSettingsSoon();
+  appendLog(S.autoPaste ? "📋 Auto-paste clipboard diaktifkan."
+                        : "📋 Auto-paste clipboard dimatikan.");
+});
+
+$("btnCookiesCheck").addEventListener("click", async () => {
+  const text = $("cookiesText").value;
+  if (!text.trim()) {
+    renderCookiesStatus({ valid: false, count: 0,
+      message: "Kolom cookies masih kosong — tempel dulu cookies dari browser." });
+    return;
+  }
+  setStatus("⏳ Memeriksa cookies...");
+  try {
+    const res = await Promise.resolve(api() && api().check_cookies(text));
+    if (res) {
+      renderCookiesStatus(res);
+      setStatus(res.valid ? `✔ Cookies valid (${res.count} cookie).`
+                          : "✖ Cookies tidak valid — lihat Pengaturan.");
+      appendLog(res.valid ? `🍪 Cookies tersimpan (${res.count} cookie).`
+                          : `✖ Cookies ditolak: ${res.message}`);
+    }
+  } catch (err) {
+    console.error(err);
+    setStatus("✖ Gagal memeriksa cookies.");
+  }
+});
+
+$("btnCookiesClear").addEventListener("click", () => {
+  // Selalu tampil (v3.1): menghapus file cookies.txt + status + isi textarea.
+  // Idempotent di backend — aman diklik walau belum ada cookies.
+  showConfirmModal("Hapus Cookies",
+    "Hapus cookies tersimpan (cookies.txt dihapus dari disk)?\n\n"
+    + "Isi kolom di halaman ini juga dikosongkan. Untuk pakai lagi, ekspor "
+    + "dan cek cookies ulang.",
+    (yes) => {
+      if (!yes) return;
+      callApi("clear_cookies");
+      $("cookiesText").value = "";
+      updateCookiesUI(false, 0);
+      setStatus("🗑 Cookies tersimpan dihapus.");
+      appendLog("🗑 Cookies tersimpan dihapus (cookies.txt).");
+    });
+});
+
+function renderCookiesStatus(res) {
+  updateCookiesUI(res.valid, res.count || 0);
+  const el = $("cookiesStatus");
+  el.textContent = res.message;
+  el.className = "cookies-status " + (res.valid ? "ok" : "bad");
+}
+
+function updateCookiesUI(valid, count) {
+  S.cookiesValid = !!valid;
+  S.cookiesCount = count || 0;
+  const sel = $("cookiesSelect");
+  sel.disabled = S.busy || !S.cookiesValid;
+  if (!S.cookiesValid && sel.value !== "Tidak ada") sel.value = "Tidak ada";
+  $("cookiesHint").textContent = S.cookiesValid
+    ? "Cookies tersimpan (Pengaturan) dapat dipilih untuk video login/age-restricted"
+    : "isi & cek cookies di halaman Pengaturan agar bisa dipilih";
+  const statusEl = $("cookiesStatus");
+  if (S.cookiesValid) {
+    statusEl.textContent = `✔ Cookies valid (${S.cookiesCount} cookie) — tersimpan lokal, siap dipilih.`;
+    statusEl.className = "cookies-status ok";
+  } else {
+    statusEl.textContent = "Belum ada cookies — fitur login YouTube nonaktif.";
+    statusEl.className = "cookies-status";
   }
 }
 

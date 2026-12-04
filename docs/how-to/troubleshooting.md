@@ -60,20 +60,26 @@ CLI: menu `1`) — ffmpeg portable Windows diunduh otomatis. Cek chip
 **Gejala:** video gagal dengan pesan *"Sign in to confirm your age"* atau
 *"This video is only available to Music Premium members"* / butuh akun.
 
-**Solusi:** pakai cookies browser di GUI:
+**Solusi:** pakai cookies login manual di GUI (v3.1):
 
-1. Pastikan kamu **sudah login** ke YouTube di browser tersebut
-   (Chrome/Edge/Firefox/Brave/Opera/Vivaldi).
-2. Pilih browser di dropdown **🍪 Cookies** di kartu unduhan.
-3. Unduh lagi.
+1. Pastikan kamu **sudah login** ke youtube.com di browser.
+2. Ekspor cookies pakai ekstensi **"Get cookies.txt LOCALLY"** (format
+   Netscape) — atau copy header cookie dari DevTools (tab Network → request
+   youtube.com → `cookie:` → nilai `name=value; ...`).
+3. Buka halaman **⚙ Pengaturan** → tempel di kolom **Cookies login YouTube**
+   → **🔍 Cek Cookies**. Status harus **✔ Valid** (terdeteksi cookie login
+   YouTube khas) — bila ✖, ekspor ulang saat benar-benar login.
+4. Di halaman Unduh → **Opsi lanjutan** → **🍪 Cookies** → pilih
+   **Cookies tersimpan** → unduh lagi.
 
-**Bila muncul error profil terkunci** (*"could not copy Chrome cookie
-database"*): browser sedang berjalan dan mengunci file cookies-nya.
-**Tutup browser tersebut** sepenuhnya, lalu ulangi unduhan.
+**Bila cookies tiba-tiba gagal lagi** (sebelumnya jalan): cookie sesi
+YouTube di-**rotasi** oleh YouTube — ekspor ulang cookies, idealnya dari
+browser yang tidak ikut dipakai browsing sehari-hari.
 
-> Cookies dipakai hanya oleh yt-dlp di komputermu sendiri — tidak dikirim ke
-> mana pun. Setelah selesai, kembalikan dropdown ke *"Tidak ada"* bila tidak
-> diperlukan lagi.
+> Cookies disimpan lokal di `cookies.txt` dan dipakai hanya oleh yt-dlp di
+> komputermu sendiri — tidak dikirim ke mana pun selain YouTube. Setelah
+> selesai, pilih **"Tidak ada"** (atau 🗑 Hapus Cookies di Pengaturan) bila
+> tidak diperlukan lagi.
 
 ## File `.part` tertinggal / daftar gagal menumpuk
 

@@ -813,6 +813,152 @@ check("40 on_ready -> boot + refresh semua + log sapaan",
                                "history_refresh", "queue_refresh", "log")),
       kinds)
 
-print(f"\n== {PASS} pass, {len(FAILS)} fail ==")
+# --- 41. Event fokus window -> pemicu auto-paste JS (fix fitur paste) ---
+drain(app)
+app.on_window_focused(True)
+check("41 window fokus -> event window_focus True",
+      any(e[0] == "window_focus" and e[1] is True for e in drain(app)))
+app.on_window_focused(False)
+check("41 window blur -> tanpa event",
+      not [e for e in drain(app)])
+
+# --- 43. Parser cookies manual: auto-detect Netscape/header (v3.1) ---
+NS_AUTH = ("# Netscape HTTP Cookie File\n"
+           ".youtube.com\tTRUE\t/\tTRUE\t0\t__Secure-1PSID\tgAb\n"
+           ".youtube.com\tTRUE\t/\tTRUE\t0\t__Secure-3PSID\tgBc\n")
+n, auth, fmt = yt_gui.parse_cookies_text(NS_AUTH)
+check("43 Netscape ber-auth -> valid (2 cookie)",
+      n == 2 and auth and fmt == "netscape", (n, auth, fmt))
+n, auth, fmt = yt_gui.parse_cookies_text(
+    ".youtube.com\tTRUE\t/\tTRUE\t0\tVISITOR_INFO1_LIVE\txyz\n")
+check("43 Netscape tanpa cookie login -> has_auth False",
+      n == 1 and not auth)
+n, auth, fmt = yt_gui.parse_cookies_text(
+    "__Secure-1PSID=gAb; __Secure-3PSID=gBc; LOGIN_INFO=AFmmF2s")
+check("43 header format auto-detect -> valid",
+      n == 3 and auth and fmt == "header", (n, auth, fmt))
+n, auth, fmt = yt_gui.parse_cookies_text("teks acak tanpa pasangan =")
+check("43 sampah -> invalid", n == 0 and not auth)
+n, auth, fmt = yt_gui.parse_cookies_text("   ")
+check("43 kosong -> invalid", n == 0 and not auth)
+
+# --- 44. api_check_cookies / clear_cookies ---
+patch(yt_gui, "COOKIES_FILE", TMP / "cookies.txt")
+res = app.api_check_cookies(NS_AUTH)
+check("44 cek valid -> valid + count", res["valid"] and res["count"] == 2, res)
+cf = yt_gui.COOKIES_FILE.read_text(encoding="utf-8")
+check("44 cookies.txt ditulis dgn header Netscape wajib",
+      cf.startswith("# Netscape HTTP Cookie File") and "__Secure-1PSID" in cf)
+st = app._read_settings()
+check("44 settings cookies_valid true + count",
+      st.get("cookies_valid") is True and st.get("cookies_count") == 2, st)
+res = app.api_check_cookies(".youtube.com\tTRUE\t/\tTRUE\t0\tOTHER\tv")
+check("44 tanpa cookie login YouTube -> invalid + pesan alasan",
+      not res["valid"] and "LOGIN_INFO" in res["message"], res)
+check("44 state dikembalikan false",
+      app._read_settings().get("cookies_valid") is False)
+res = app.api_check_cookies("__Secure-1PSID=gAb; LOGIN_INFO=x")
+check("44 header dinormalisasi ke Netscape youtube",
+      res["valid"] and ".youtube.com" in yt_gui.COOKIES_FILE.read_text(encoding="utf-8"),
+      res)
+app.api_clear_cookies()
+check("44 clear_cookies -> file hilang + state false",
+      not yt_gui.COOKIES_FILE.exists() and
+      app._read_settings().get("cookies_valid") is False)
+res = app.api_check_cookies("")
+check("44 kosong -> invalid dgn pesan panduan", not res["valid"] and res["count"] == 0)
+
+# --- 45. Jalur unduh: pilihan cookies -> cookiefile diteruskan core ---
+app.api_save_settings({"cookies": "Cookies tersimpan", "cookies_valid": True,
+                       "cookies_count": 2})
+yt_gui.COOKIES_FILE.write_text(NS_AUTH, encoding="utf-8")
+captured = {}
+
+
+def dl_capture(*a, **k):
+    captured["cookiefile"] = k.get("cookiefile")
+    r = k.get("result")
+    if isinstance(r, dict):
+        r["path"] = "x.mp4"
+    return True
+
+
+patch(core, "download_video", dl_capture)
+app._info_cache = None
+run_api(app, lambda: app.api_start_download({
+    "url": "https://youtu.be/vidX", "fmtKind": "video", "resolution": "720p",
+    "cookies": "Cookies tersimpan"}))
+check("45 'Cookies tersimpan' -> cookiefile diteruskan core",
+      captured.get("cookiefile") == str(TMP / "cookies.txt"), captured)
+app._info_cache = None
+run_api(app, lambda: app.api_start_download({
+    "url": "https://youtu.be/vidX", "fmtKind": "video", "resolution": "720p",
+    "cookies": "Tidak ada"}))
+check("45 'Tidak ada' -> tanpa cookiefile (tamu)", captured.get("cookiefile") is None)
+yt_gui.COOKIES_FILE.unlink()
+app._info_cache = None
+evs = run_api(app, lambda: app.api_start_download({
+    "url": "https://youtu.be/vidX", "fmtKind": "video", "resolution": "720p",
+    "cookies": "Cookies tersimpan"}))
+check("45 file cookies hilang -> fallback tamu + log peringatan",
+      captured.get("cookiefile") is None and
+      any(e[0] == "log" and "cookies" in e[1].lower() for e in evs),
+      [e[0] for e in evs])
+patch(core, "download_video", dl_ok)
+app.api_save_settings({"cookies": "Tidak ada", "cookies_valid": False,
+                       "cookies_count": 0})
+drain(app)
+
+# --- 46. Core: param cookiefile diteruskan ke opts YoutubeDL ---
+restore()  # kembalikan SEMUA stub — bagian ini menguji kode core NYATA
+captured_opts = {}
+
+
+class FakeYDL:
+    def __init__(self, opts):
+        captured_opts.update(opts)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+    def extract_info(self, url, download=False):
+        return {"id": "vidX", "title": "Video Uji"}
+
+
+patch(sys.modules.setdefault("yt_dlp", __import__("yt_dlp")),
+      "YoutubeDL", FakeYDL)  # core import yt_dlp per-fungsi (lazy)
+ok = core.download_video("https://youtu.be/vidX", core.DOWNLOADS_DIR, None,
+                         "bestvideo+bestaudio/best", None,
+                         cookiefile=str(TMP / "cookies.txt"))
+check("46 core.download_video -> opts['cookiefile'] diteruskan yt-dlp",
+      ok and captured_opts.get("cookiefile") == str(TMP / "cookies.txt"),
+      captured_opts.get("cookiefile"))
+captured_opts.clear()  # reset — dict kumulatif dari panggilan pertama
+ok = core.download_video("https://youtu.be/vidX", core.DOWNLOADS_DIR, None,
+                         "bestvideo+bestaudio/best", None)
+check("46 tanpa cookiefile -> opts tanpa cookiefile (tamu)",
+      ok and "cookiefile" not in captured_opts)
+
+# Kembalikan SEMUA stub — sisa test memakai kode NYATA
 restore()
+
+# --- 42. Clipboard win32 NYATA: round-trip teks dummy (isi asli user
+#        dibaca dulu lalu dikembalikan persis — tidak mengubah clipboard) ---
+orig_clip = yt_gui._clipboard_get()
+if orig_clip is not None:
+    ok_set = yt_gui._clipboard_set("YTGUI-TEST-FAKE-123")
+    got = yt_gui._clipboard_get()
+    check("42 clipboard nyata set->get round-trip (tombol Paste akan bekerja)",
+          ok_set and got == "YTGUI-TEST-FAKE-123", got)
+    yt_gui._clipboard_set(orig_clip)  # kembalikan isi asli user
+    check("42 isi clipboard asli dikembalikan",
+          yt_gui._clipboard_get() == orig_clip)
+else:
+    print("SKIP  42 clipboard nyata (clipboard kosong — dilewati agar isi "
+          "clipboard user tidak berubah)")
+
+print(f"\n== {PASS} pass, {len(FAILS)} fail ==")
 sys.exit(1 if FAILS else 0)

@@ -6,6 +6,7 @@ prereq-state.json
 failed-videos.json
 history.json
 settings.json
+cookies.txt   # kredensial login YouTube (cookies manual) — JANGAN pernah di-commit
 
 # --- Python ---
 __pycache__/

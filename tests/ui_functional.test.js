@@ -79,6 +79,9 @@ const lastCall = (name) => {
 };
 const push = (...evs) => window.__pushEvents(evs);
 const change = (el) => el.dispatchEvent(new window.Event("change", { bubbles: true }));
+// Probe state internal app.js (S tidak diekspor — baca lewat efek DOM/API);
+// busy diprobe dari tombol cancel yang enable saat busy.
+const S_BUSY_PROBE = () => $("btnCancel").disabled === false;
 
 const RES = [
   { label: "360p", fmt: "f360" },
@@ -95,7 +98,7 @@ const BOOT_BASE = {
   volume: ["Mati (asli)", "Normalisasi (Loudnorm)"],
   channels: ["Stereo (asli)", "Mono"],
   audioLangAuto: "Asli (auto)",
-  cookies: ["Tidak ada", "Chrome", "Edge", "Firefox", "Brave", "Opera", "Vivaldi"],
+  cookies: ["Tidak ada", "Cookies tersimpan"],
   ipv4: ["Paksa IPv4 (untuk WARP)", "Otomatis (IPv4/IPv6)"],
   queueDelays: ["5", "8", "10", "15", "20", "30", "60"],
   settings: {},
@@ -115,7 +118,8 @@ const BOOT_BASE = {
   check("T0 dropdown channel 2 opsi", $("chanSelect").options.length === 2);
   check("T0 dropdown bahasa bawaan Asli (auto)",
         $("alangSelect").value === "Asli (auto)" && $("alangSelect").options.length === 1);
-  check("T0 dropdown cookies 7 opsi", $("cookiesSelect").options.length === 7);
+  check("T0 dropdown cookies 2 opsi (Tidak ada / Cookies tersimpan)",
+        $("cookiesSelect").options.length === 2);
   check("T0 dropdown jaringan 2 opsi", $("ipv4Select").options.length === 2);
   check("T0 dropdown delay 7 opsi", $("delaySelect").options.length === 7);
   check("T0 chip yt-dlp ok", $("chipYtdlp").className.includes("ok") &&
@@ -474,7 +478,7 @@ const BOOT_BASE = {
   change($("chanSelect"));
   $("alangSelect").value = "en — Dubbed";
   change($("alangSelect"));
-  $("cookiesSelect").value = "Edge";
+  $("cookiesSelect").value = "Cookies tersimpan";
   change($("cookiesSelect"));
   $("delaySelect").value = "30";
   change($("delaySelect"));
@@ -487,7 +491,7 @@ const BOOT_BASE = {
         sv[1].audio_quality === "320 kbps (terbaik)" &&
         sv[1].volume === "Normalisasi (Loudnorm)" && sv[1].channels === "Mono" &&
         sv[1].audio_tags === true && sv[1].queue_delay === "30" &&
-        sv[1].cookies === "Edge", sv && sv[1]);
+        sv[1].cookies === "Cookies tersimpan", sv && sv[1]);
   $("ipv4Select").value = "Otomatis (IPv4/IPv6)";
   change($("ipv4Select"));
   check("T20 ganti jaringan -> apply_ipv4_mode(false)",
@@ -518,7 +522,8 @@ const BOOT_BASE = {
         $("aqualitySelect").value === "320 kbps (terbaik)" &&
         $("volSelect").value === "Normalisasi (Loudnorm)" &&
         $("chanSelect").value === "Mono" && $("delaySelect").value === "20" &&
-        $("cookiesSelect").value === "Edge");
+        // settings lama "Edge" (browser) tidak ada di pilihan baru -> fallback "Tidak ada"
+        $("cookiesSelect").value === "Tidak ada");
   check("T21 fmt audio tersimpan -> opsi audio tampil & resolusi nonaktif",
         $("audioOpts").hidden === false && $("resSelect").disabled === true);
   check("T21 audio_tags diterapkan", $("tagsCheck").checked === true);
@@ -546,6 +551,84 @@ const BOOT_BASE = {
   push(["summary", "toast gagal", true]);
   check("T23 toast error berkelas err",
         $("toastWrap").lastElementChild.className.includes("err"));
+
+  // ---- T25 Auto-paste via event native window_focus (fix fokus WebView2) ----
+  $("urlInput").value = "";
+  stubClipboard = "https://youtu.be/fokus1";
+  push(["window_focus", true]);
+  await wait(30);
+  check("T25 event window_focus -> URL auto terisi (tanpa Ctrl+V)",
+        $("urlInput").value === "https://youtu.be/fokus1");
+  push(["window_focus", true]);
+  await wait(30);
+  check("T25 fokus ulang dgn clipboard sama -> tidak isi ulang (anti spam)",
+        $("urlInput").value === "https://youtu.be/fokus1");
+  $("urlInput").value = "ketikan manual user";
+  stubClipboard = "https://youtu.be/lain";
+  push(["window_focus", true]);
+  await wait(30);
+  check("T25 fokus saat kolom berisi -> ketikan user TIDAK ditimpa",
+        $("urlInput").value === "ketikan manual user");
+  $("urlInput").value = "";
+
+  // ---- T26 Halaman Pengaturan: toggle auto-paste ON/OFF ----
+  click(document.querySelector('.nav-item[data-page="settings"]'));
+  check("T26 halaman Pengaturan tampil", $("page-settings").hidden === false);
+  check("T26 toggle auto-paste ON (default)", $("autoPasteCheck").checked === true);
+  $("autoPasteCheck").checked = false;
+  change($("autoPasteCheck"));
+  await wait(450);
+  check("T26 toggle OFF -> save_settings auto_paste false",
+        lastCall("save_settings") && lastCall("save_settings")[1].auto_paste === false);
+  $("urlInput").value = "";
+  stubClipboard = "https://youtu.be/afterToggle";
+  push(["window_focus", true]);
+  await wait(30);
+  check("T26 auto-paste OFF -> clipboard TIDAK diisi otomatis",
+        $("urlInput").value === "");
+  $("autoPasteCheck").checked = true;
+  change($("autoPasteCheck"));
+  await wait(450);
+  push(["window_focus", true]);
+  await wait(30);
+  check("T26 toggle ON lagi -> clipboard diisi otomatis",
+        $("urlInput").value === "https://youtu.be/afterToggle");
+  check("T26 settings tersimpan auto_paste true",
+        lastCall("save_settings")[1].auto_paste === true);
+
+  // ---- T27 Cookies manual UI: dropdown terkunci & terbuka ----
+  check("T27 dropdown cookies bawaan disabled (belum valid)",
+        $("cookiesSelect").disabled === true && $("cookiesSelect").value === "Tidak ada");
+  $("cookiesText").value = "__Secure-1PSID=abc";
+  click($("btnCookiesCheck"));
+  check("T27 Cek Cookies -> check_cookies(text) dipanggil",
+        lastCall("check_cookies") && lastCall("check_cookies")[1] === "__Secure-1PSID=abc");
+  push(["boot", { ...BOOT_BASE, cookiesValid: true, cookiesCount: 3,
+                  settings: { cookies: "Cookies tersimpan" } }]);
+  check("T27 cookiesValid -> dropdown aktif & pilihan 'Cookies tersimpan'",
+        !$("cookiesSelect").disabled &&
+        $("cookiesSelect").value === "Cookies tersimpan" &&
+        $("btnCookiesClear").hidden === false,
+        { disabled: $("cookiesSelect").disabled, value: $("cookiesSelect").value,
+          clearHidden: $("btnCookiesClear").hidden, busy: S_BUSY_PROBE() });
+  click($("btnDownload"));
+  dl = lastCall("start_download");
+  check("T27 payload cookies 'Cookies tersimpan'",
+        dl && dl[1].cookies === "Cookies tersimpan");
+  push(["boot", { ...BOOT_BASE, cookiesValid: false, cookiesCount: 0, settings: {} }]);
+  check("T27 cookiesValid false -> dropdown terkunci + reset Tidak ada + hint Pengaturan",
+        $("cookiesSelect").disabled === true &&
+        $("cookiesSelect").value === "Tidak ada" &&
+        $("cookiesHint").textContent.includes("Pengaturan"));
+  check("T27 tombol Hapus Cookies SELALU tampil (bisa hapus kapan pun)",
+        $("btnCookiesClear").hidden === false);
+  click($("btnCookiesClear"));
+  check("T27 klik Hapus -> modal konfirmasi tampil",
+        $("modalOverlay").hidden === false);
+  click(document.querySelector('#modalBox [data-act="ok"]'));
+  check("T27 konfirmasi ya -> clear_cookies dipanggil + textarea dikosongkan",
+        lastCall("clear_cookies") !== null && $("cookiesText").value === "");
+  click(document.querySelector('.nav-item[data-page="download"]'));
 
   // ---- T24 Bersihkan tampilan ----
   click($("btnClearScreen"));

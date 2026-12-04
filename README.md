@@ -2,7 +2,7 @@
 
 > Alat unduh video tunggal / playlist YouTube sebagai video MP4 atau audio —
 > base Python, launcher Windows (CLI + GUI).
-> Versi **v3.0** · Status: implementasi selesai & teruji.
+> Versi **v3.1** · Status: implementasi selesai & teruji.
 
 Unduh video tunggal atau seluruh playlist YouTube dalam satu klik. Tersedia
 dua antarmuka: **menu interaktif CLI** (via `YT-DOWNLOAD.bat`) dan
@@ -30,10 +30,13 @@ via `YT-DOWNLOAD-GUI-LEGACY.bat`.
   file) dengan tombol Buka File/Folder. Entri bisa **diunduh ulang dengan
   format lain** (mis. MP4 → MP3) atau **dimasukkan kembali ke Queue** tanpa
   paste ulang URL.
-- **Cookies browser** — dukung video age-restricted/butuh login lewat cookies
-  Chrome/Edge/Firefox/Brave/Opera/Vivaldi.
-- **Nyaman dipakai** — settings tersimpan antar sesi; tombol paste + deteksi
-  URL YouTube dari clipboard; notifikasi saat unduhan selesai.
+- **Cookies login manual** — video age-restricted/butuh login via cookies
+  yang ditempel sendiri di **⚙ Pengaturan** (Netscape cookies.txt atau
+  header DevTools), **divalidasi dulu** sebelum bisa dipilih — disimpan
+  lokal di `cookies.txt`.
+- **Nyaman dipakai** — settings tersimpan antar sesi; **⚙ Pengaturan**:
+  toggle isi-otomatis URL dari clipboard (saat window kembali fokus) +
+  tombol paste; notifikasi saat unduhan selesai.
 - **Prasyarat otomatis** — yt-dlp via pip + ffmpeg portable Windows
   diunduh otomatis; uninstall bersih lewat manifest.
 - **Tangguh** — unduhan gagal tercatat & bisa diunduh ulang (maks 3x/video);
@@ -109,8 +112,8 @@ Selengkapnya: [docs/how-to/troubleshooting.md](docs/how-to/troubleshooting.md)
 
 ## 📦 Versi
 
-Versi saat ini: **v3.0** (migrasi GUI ke HTML — tampilan dark modern berbasis
-pywebview/WebView2 dengan navigasi sidebar; tampilan CustomTkinter
-dipertahankan sebagai fallback).
+Versi saat ini: **v3.1** (menu Pengaturan + cookies login manual tervalidasi
++ toggle auto-paste clipboard; v3.0 = migrasi GUI ke HTML pywebview/WebView2
+dengan navigasi sidebar; CustomTkinter dipertahankan sebagai fallback).
 Riwayat perubahan: [CHANGELOG.md](CHANGELOG.md) ·
 Kebijakan versi & arsip: [docs/explanation/versi-dan-arsip.md](docs/explanation/versi-dan-arsip.md)

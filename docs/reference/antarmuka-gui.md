@@ -29,9 +29,9 @@ Untuk panduan pemakaian lihat [Tutorial](../tutorial/mulai-dari-nol.md) dan
 └──────────────┴──────────────────────────────────────────────┘
 ```
 
-Navigasi lewat **sidebar kiri**: 5 halaman (Unduh, Queue, Riwayat, Gagal,
-Log) + grup tombol alat di bagian bawah sidebar. Badge angka di Queue,
-Riwayat, dan Gagal menunjukkan jumlah item.
+Navigasi lewat **sidebar kiri**: 6 halaman (Unduh, Queue, Riwayat, Gagal,
+Log, Pengaturan) + grup tombol alat di bagian bawah sidebar. Badge angka di
+Queue, Riwayat, dan Gagal menunjukkan jumlah item.
 
 ## Chip status (kanan atas)
 
@@ -56,7 +56,7 @@ Riwayat, dan Gagal menunjukkan jumlah item.
 | **Channel** | `Stereo (asli)` / `Mono` — mono menggabungkan kanal kiri-kanan |
 | **Bahasa** | `Asli (auto)` / daftar track audio — pilih track utk video multi-bahasa; daftar terisi dari hasil Cek Info, dipilih per format_id persis |
 | **Metadata & cover art** | Checkbox — tanam judul/artist/uploader + thumbnail sebagai cover |
-| **Opsi lanjutan** (section lipat) | 🍪 Cookies (Chrome/Edge/Firefox/Brave/Opera/Vivaldi utk video age-restricted) + 🌐 Jaringan (Paksa IPv4 utk WARP) |
+| **Opsi lanjutan** (section lipat) | 🍪 Cookies — `Tidak ada` (default) / `Cookies tersimpan` (diatur & divalidasi di **Pengaturan**; terkunci sampai lolos validasi) + 🌐 Jaringan (Paksa IPv4 utk WARP) |
 | **➕ Tambah ke Queue** | Masukkan URL + setelan terpilih sebagai item queue (tanpa akses network; duplikat ditolak) |
 | **⬇ Mulai Unduh** | Mulai unduhan (single/playlist sesuai URL & cakupan) |
 | **✖ Batalkan** | Hentikan unduhan/queue berjalan (tidak dicatat sebagai gagal) |
@@ -122,6 +122,18 @@ waktu, tipe (`single`/`playlist`), format audio (bila ada), dan path file.
 
 Menampilkan log aktivitas aplikasi (maks ~500 baris terakhir di layar;
 log harian tetap ditulis penuh ke `log/download.log` oleh core).
+
+## Halaman Pengaturan
+
+| Elemen | Fungsi |
+|---|---|
+| **Isi otomatis URL dari clipboard** | ON/OFF (bawaan ON) — saat window kembali fokus, URL YouTube di clipboard langsung mengisi kolom URL halaman Unduh; ketikan manual tidak pernah ditimpa; clipboard berisi teks non-URL diberi status penjelas |
+| **Cookies login YouTube** | Tempel cookies (auto-detect: **Netscape cookies.txt** dari ekstensi "Get cookies.txt LOCALLY", atau **header** "name=value; ..." dari DevTools) → **🔍 Cek Cookies** — validasi lokal (instan, offline): wajib ada cookie login YouTube (SID / `__Secure-1PSID` / `__Secure-3PSID` / LOGIN_INFO) |
+| Status cookies | ✔ Valid (N cookie) — bisa dipilih di halaman Unduh · ✖ alasan tidak valid · **🗑 Hapus Cookies** |
+| Penyimpanan | `cookies.txt` di folder aplikasi — **lokal**, masuk `.gitignore`, isinya tidak pernah dicetak ke log/UI, dan tidak dikirim ke mana pun selain YouTube saat mengunduh |
+
+> 💡 YouTube me-rotasi cookie sesi — ekspor dari browser yang tidak ikut
+> dipakai browsing, dan perbarui cookies bila unduhan tiba-tiba minta login lagi.
 
 ## Tombol alat (sidebar bawah)
 

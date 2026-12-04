@@ -8,6 +8,45 @@ dan project ini menggunakan penomoran versi bergaya
 (modifikasi: urutan fitur dalam satu versi, tanpa jaminan kompatibilitas API
 publik karena ini aplikasi akhir, bukan library).
 
+## [3.1] - 2026-11-22
+
+Menu **Pengaturan** + cookies login manual yang divalidasi + toggle
+auto-paste clipboard.
+
+### Added
+
+- **Halaman Pengaturan** (sidebar ⚙):
+  - **Isi otomatis URL dari clipboard** — ON/OFF (bawaan ON). Saat window
+    kembali fokus, URL YouTube di clipboard langsung mengisi kolom URL;
+    ketikan manual tidak pernah ditimpa; clipboard berisi teks bukan URL
+    kini diberi status penjelas (fitur tidak lagi "diam").
+  - **Cookies login YouTube manual** — tempel cookies (format **Netscape
+    cookies.txt** dari ekstensi "Get cookies.txt LOCALLY" **atau header**
+    "name=value; ..." dari DevTools, auto-detect) lalu klik **Cek Cookies**:
+    divalidasi lokal (instan, offline) — wajib ada cookie login YouTube
+    khas (SID / __Secure-1PSID / __Secure-3PSID / LOGIN_INFO). Valid →
+    tersimpan di `cookies.txt` (lokal, di-gitignore) dan bisa dipilih di
+    halaman Unduh; tidak valid → dropdown terkunci. Default: **Tidak ada**.
+- Perbaikan fitur paste: pemicu fokus native pywebview (bila tersedia) +
+  fallback polling `document.hasFocus()`; clipboard win32 kini deklarasikan
+  `argtypes/restype` 64-bit (handle `HGLOBAL` terpotong di Windows x64
+  membuat clipboard selalu terbaca kosong) dan `OpenClipboard` di-retry
+  bila dipegang aplikasi lain.
+
+### Changed
+
+- Dropdown **🍪 Cookies** di halaman Unduh kini berisi "Tidak ada" /
+  "Cookies tersimpan" (dari Pengaturan) — menggantikan daftar nama browser
+  (fitur cookies-from-browser tidak lagi dipilih dari GUI; API core
+  `cookies_from_browser` tetap ada).
+- `core.download_video` bertambah param opsional **`cookiefile`** (path
+  cookies.txt Netscape) — CLI tidak berubah.
+
+### Security
+
+- `cookies.txt` berisi sesi login — masuk `.gitignore`, isinya tidak pernah
+  dicetak ke log/UI; validasi dilakukan lokal tanpa mengirim ke mana pun.
+
 ## [3.0] - 2026-11-22
 
 Migrasi tampilan GUI dari CustomTkinter ke **HTML (pywebview/WebView2)** —
