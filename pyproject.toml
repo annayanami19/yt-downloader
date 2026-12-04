@@ -42,7 +42,9 @@ dev = [
 py-modules = ["yt_download", "yt_gui"]
 
 [tool.ruff]
-line-length = 100
+# 120 (bukan 88/100): baseline kode punya baris log ber-emoji yang panjang —
+# dibiarkan apa adanya, tidak diformat ulang di branch perapian.
+line-length = 120
 target-version = "py39"
 
 [tool.ruff.lint]
@@ -50,7 +52,7 @@ select = ["E", "F", "W"]
 
 [tool.ruff.lint.per-file-ignores]
 # Import terlambat yang disengaja (bootstrap path / ensure-dependency dulu).
-"yt_gui.py" = ["E402"]
+"yt_gui.py" = ["E402", "F841"]  # F841: hwnd flash-window memang tidak dipakai
 "legacy/yt_gui_legacy.py" = ["E402"]
 "tests/*" = ["E402"]
 "scripts/*" = ["E402"]
