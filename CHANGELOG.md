@@ -8,6 +8,32 @@ dan project ini menggunakan penomoran versi bergaya
 (modifikasi: urutan fitur dalam satu versi, tanpa jaminan kompatibilitas API
 publik karena ini aplikasi akhir, bukan library).
 
+## [Unreleased]
+
+Perapian repo & dokumentasi mengikuti Community Standards GitHub.
+
+### Added
+
+- Standarisasi repo: LICENSE (MIT), CONTRIBUTING.md, SECURITY.md, template
+  issue & PR, CODEOWNERS, dan CI GitHub Actions (ruff + backend smoke test
+  di windows-latest, Python 3.9 & 3.13).
+- pyproject.toml (PEP 621): metadata, floor dependensi (`yt-dlp>=2024.12.13`,
+  `pywebview>=6.0`, `customtkinter>=5.2`), opsi dev (ruff, pytest), serta
+  konfigurasi ruff & pytest. `.editorconfig` ditambahkan; requirements.txt
+  diselaraskan dengan pyproject.
+- README bilingual: README.md kini berbahasa Inggris, konten Bahasa
+  Indonesia pindah ke README.id-ID.md; keduanya memuat badge CI/Python/
+  License dan tree struktur terbaru.
+
+### Changed
+
+- GUI legacy (CustomTkinter) + launcher-nya dipindah ke folder `legacy/`;
+  `legacy/yt_gui_legacy.py` kini bootstrap path dari root repo sehingga
+  assets & settings tetap dibaca dari root.
+- .gitignore: pola `cookies.txt` diperbaiki (komentar inline tidak valid di
+  gitignore sehingga pola tidak pernah match — kini benar-benar ter-ignore)
+  plus tambahan ignore cache pytest/ruff/coverage/node_modules/build.
+
 ## [3.1] - 2026-11-22
 
 Menu **Pengaturan** + cookies login manual yang divalidasi + toggle
