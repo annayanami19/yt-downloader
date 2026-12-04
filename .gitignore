@@ -6,7 +6,9 @@ prereq-state.json
 failed-videos.json
 history.json
 settings.json
-cookies.txt   # kredensial login YouTube (cookies manual) — JANGAN pernah di-commit
+# Kredensial login YouTube (cookies manual) — JANGAN pernah di-commit.
+# Catatan: komentar gitignore hanya sah di awal baris; pola harus bersih.
+cookies.txt
 
 # --- Python ---
 __pycache__/
@@ -14,6 +16,18 @@ __pycache__/
 *.egg-info/
 .venv/
 venv/
+.pytest_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+htmlcov/
+
+# --- Node (test UI jsdom) ---
+node_modules/
+
+# --- Build/dist ---
+dist/
+build/
 
 # --- Tooling lokal ---
 .zcode/
