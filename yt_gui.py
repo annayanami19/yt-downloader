@@ -1007,7 +1007,10 @@ class App:
         content = build_netscape_file(text or "")
         try:
             # Newline konsisten LF — FAQ yt-dlp: mixed CRLF/LF = HTTP 400.
-            COOKIES_FILE.write_text(content, encoding="utf-8", newline="\n")
+            # open() eksplisit (bukan Path.write_text): argumen newline= pada
+            # write_text baru ada di Python 3.10+ — aplikasi mendukung 3.9.
+            with open(COOKIES_FILE, "w", encoding="utf-8", newline="\n") as f:
+                f.write(content)
         except OSError as exc:
             return {"valid": False, "count": count, "message":
                     f"Gagal menyimpan cookies.txt: {exc}"}

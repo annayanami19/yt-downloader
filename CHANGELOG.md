@@ -34,6 +34,14 @@ Perapian repo & dokumentasi mengikuti Community Standards GitHub.
   gitignore sehingga pola tidak pernah match — kini benar-benar ter-ignore)
   plus tambahan ignore cache pytest/ruff/coverage/node_modules/build.
 
+### Fixed
+
+- Kompatibilitas Python 3.9: penyimpanan `cookies.txt` memakai
+  `Path.write_text(..., newline=)` — argumen `newline` baru ada di Python
+  3.10+ sehingga TypeError di 3.9. Kini memakai `open()` eksplisit dengan
+  perilaku LF yang sama. Ditemukan oleh CI (job Python 3.9), diverifikasi
+  di 3.9 & 3.13.
+
 ## [3.1] - 2026-11-22
 
 Menu **Pengaturan** + cookies login manual yang divalidasi + toggle
